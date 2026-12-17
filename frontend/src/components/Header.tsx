@@ -17,7 +17,17 @@ export const RadarLogo: React.FC<{ className?: string; size?: number }> = ({ cla
     className={className}
     aria-hidden="true"
   >
-    <rect x="2" y="2" width="20" height="20" rx="6" fill="rgba(200, 255, 0, 0.1)" stroke="var(--accent)" strokeWidth="1.5" strokeOpacity="0.5" />
+    <rect
+      x="2"
+      y="2"
+      width="20"
+      height="20"
+      rx="6"
+      fill="rgba(200, 255, 0, 0.1)"
+      stroke="var(--accent)"
+      strokeWidth="1.5"
+      strokeOpacity="0.55"
+    />
     <path
       d="M12 6.5L16.8 8.7V12.2C16.8 15.2 14.7 17.7 12 18.5C9.3 17.7 7.2 15.2 7.2 12.2V8.7L12 6.5Z"
       stroke="var(--accent)"
@@ -63,43 +73,41 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
 
   return (
     <>
-      <header className="lg-bar w-full">
-        <div className="h-full px-4 sm:px-6 max-w-[1320px] mx-auto flex items-center justify-between gap-4">
-          {/* Left: Radar Mark + Wordmark + Nav */}
-          <div className="flex items-center gap-6 min-w-0">
+      {/* Floating Liquid Glass Capsule Navbar */}
+      <header className="lg-nav-shell w-full">
+        <div className="lg-glass-pill max-w-[1320px] mx-auto h-[56px] px-3.5 sm:px-5 flex items-center justify-between gap-3">
+          {/* Left: Brand + Glass Nav Pills */}
+          <div className="flex items-center gap-4 sm:gap-6 min-w-0 relative z-10">
             <button
               type="button"
               onClick={() => onViewChange('dashboard')}
-              className="flex items-center gap-2.5 cursor-pointer select-none shrink-0 group"
+              className="flex items-center gap-2.5 cursor-pointer select-none shrink-0"
             >
-              <RadarLogo size={26} />
+              <RadarLogo size={25} />
               <span
-                className="text-[18px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+                className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
                 style={{ fontFamily: 'var(--display)' }}
               >
                 stressx
               </span>
             </button>
 
-            <nav className="hidden md:flex items-center gap-1.5">
+            <nav className="hidden md:flex items-center gap-1">
               {navItems.map((item) => {
                 const isActive = currentView === item.id;
                 return (
                   <button
                     key={item.id}
                     onClick={() => onViewChange(item.id)}
-                    className={`relative px-3 py-1.5 text-[14px] font-medium transition flex items-center gap-1.5 ${
+                    className={`px-3.5 py-1.5 rounded-full text-[13.5px] font-medium transition flex items-center gap-1.5 ${
                       isActive
-                        ? 'text-[var(--ink)]'
-                        : 'text-[var(--ink-2)] hover:text-[var(--ink)]'
+                        ? 'bg-[var(--lg-lens)] text-[var(--ink)] shadow-[inset_1px_1px_0_-0.5px_var(--lg-hi),inset_-1px_-1px_0_-0.5px_var(--lg-lo)]'
+                        : 'text-[var(--ink-2)] hover:text-[var(--ink)] hover:bg-white/[0.05]'
                     }`}
                   >
                     <span>{item.label}</span>
                     {item.live && (
                       <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
-                    )}
-                    {isActive && (
-                      <span className="absolute left-3 right-3 -bottom-[17px] h-[2px] rounded-full bg-[var(--ink)]" />
                     )}
                   </button>
                 );
@@ -107,14 +115,14 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
             </nav>
           </div>
 
-          {/* Right: Live Engine Pulse + Workspace ID + Theme Toggle + Primary Lime CTA */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Right: Live Pulse + Workspace ID + Theme + Lime CTA */}
+          <div className="flex items-center gap-2 shrink-0 relative z-10">
             <div
-              className="hidden sm:flex items-center gap-2 text-[12.5px] text-[var(--ink-2)] pr-1"
+              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[12px]"
               title={`Isolated Workspace: ${userId}`}
             >
-              <span className="w-2 h-2 rounded-full bg-[var(--live)] live-beat shrink-0" />
-              <span className="font-mono text-[12px] text-[var(--ink-2)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
+              <span className="font-mono text-[11.5px] text-[var(--ink-2)]">
                 {hasActiveAudit ? 'Audit live' : `ws:${shortId || 'local'}`}
               </span>
             </div>
@@ -122,17 +130,17 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
             <button
               type="button"
               onClick={toggleTheme}
-              className="pill-dark w-9 h-9 flex items-center justify-center text-[var(--ink-2)]"
+              className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] flex items-center justify-center text-[var(--ink-2)] hover:text-[var(--ink)] transition"
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
 
             <button
               type="button"
               onClick={() => onViewChange('new-audit')}
-              className="pill-cta px-4 py-2 text-[13px] flex items-center gap-1.5 whitespace-nowrap"
+              className="pill-cta px-4 py-1.5 text-[12.5px] flex items-center gap-1.5 whitespace-nowrap"
             >
               <PlusCircle className="w-3.5 h-3.5 stroke-[2.4]" />
               <span>New audit</span>
@@ -141,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
         </div>
       </header>
 
-      {/* Mobile Floating Liquid-Glass Bottom Tab Bar (iOS-26 / interndoor.com style) */}
+      {/* Mobile Floating Liquid-Glass Bottom Tab Bar */}
       <nav
         className="md:hidden fixed bottom-3 left-3 right-3 z-40 lg-tabbar px-2 py-1.5 flex items-center justify-around max-w-md mx-auto"
         aria-label="Primary navigation"

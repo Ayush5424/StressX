@@ -32,6 +32,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="bg-[var(--bg)] text-[var(--ink)] min-h-screen w-full max-w-full overflow-x-clip flex flex-col relative selection:bg-[#c8ff00]/30 selection:text-[var(--ink)]">
+      <div className="ambient-canvas" aria-hidden="true" />
       <Header
         currentView={currentView}
         onViewChange={(view) => {

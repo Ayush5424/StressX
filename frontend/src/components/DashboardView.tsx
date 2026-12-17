@@ -133,18 +133,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Hero Header (.lede) */}
-      <section className="ambient-lime-glow pt-2 pb-1 fx-in">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Hero Header */}
+      <section className="pt-1 pb-1">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[11.5px] text-[var(--ink-2)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] live-beat" />
+              <span>Autonomous attack-first engine</span>
+              <span className="text-[var(--ink-3)]">·</span>
+              <span className="font-mono text-[var(--accent)]">{stats.total_audits} audits</span>
+            </div>
             <h1
               className="text-[clamp(28px,3.6vw,44px)] font-medium leading-[1.06] tracking-[-0.035em] text-[var(--ink)]"
               style={{ fontFamily: 'var(--display)' }}
             >
               Autonomous security &amp; resilience audits
             </h1>
-            <p className="text-[15.5px] leading-[1.55] text-[var(--ink-15)] max-w-[58ch]">
-              Active, hypothesis-driven probing against live endpoints and isolated sandboxes, confirming every finding with reproducible proof.
+            <p className="text-[15.5px] leading-[1.55] text-[var(--ink-2)] max-w-[58ch]">
+              Hypothesis-driven probing against live endpoints and isolated sandboxes, confirming every finding with reproducible proof.
             </p>
           </div>
 
@@ -158,9 +164,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Sticky Liquid-Glass Filter & Telemetry Rail */}
-      <div className="sticky top-[62px] z-30 lg-rail -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 space-y-2.5">
-        <div className="max-w-[1320px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Inline Filter & Telemetry Control Bar (non-sticky so feed glides directly under the Liquid Glass navbar) */}
+      <div className="id-pane p-3 sm:px-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Segmented Pill Tabs + Search */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
             <SegmentedControl
@@ -412,8 +418,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Right Column: Sticky Split-Pane Preview */}
-        <aside className="hidden lg:block sticky top-[134px]">
-          <div className="id-pane overflow-hidden flex flex-col max-h-[calc(100vh-158px)]">
+        <aside className="hidden lg:block sticky top-[86px]">
+          <div className="id-pane overflow-hidden flex flex-col max-h-[calc(100vh-106px)]">
             {!selectedSummary ? (
               <div className="p-12 text-center space-y-3">
                 <div className="w-12 h-12 rounded-full border border-[var(--rule)] flex items-center justify-center mx-auto">

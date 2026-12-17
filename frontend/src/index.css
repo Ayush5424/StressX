@@ -8,11 +8,11 @@
   --card: #131316;
   --card-2: #1c1c20;
   --rule: #26262c;
-  --rule-2: #393940;
+  --rule-2: #3c3c46;
   --ink: #fafafa;
   --ink-15: #e4e4e7;
   --ink-2: #b4b4bc;
-  --ink-3: #92929b;
+  --ink-3: #8e8e98;
   --accent: #c8ff00;
   --accent-ink: #14170a;
   --cta: #c8ff00;
@@ -20,20 +20,24 @@
   --live: #c8ff00;
   --hot: #ff6a3d;
 
-  /* Liquid Glass */
-  --lg-blur: 22px;
-  --lg-sat: 1.75;
-  --lg-bar-bg: rgba(11, 11, 13, 0.68);
-  --lg-rail-bg: rgba(7, 7, 8, 0.64);
-  --lg-panel: rgba(24, 24, 28, 0.52);
-  --lg-sheet: rgba(18, 18, 22, 0.72);
+  /* Apple / InternDoor Liquid Glass Tokens */
+  --lg-blur: 24px;
+  --lg-sat: 1.9;
+  --lg-glass: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(28, 28, 34, 0.28) 48%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  --lg-panel: rgba(24, 24, 30, 0.34);
+  --lg-sheet: rgba(18, 18, 22, 0.62);
   --lg-veil: rgba(5, 5, 6, 0.66);
   --lg-well: rgba(255, 255, 255, 0.04);
-  --lg-lens: rgba(255, 255, 255, 0.12);
-  --lg-rim: rgba(255, 255, 255, 0.14);
-  --lg-hi: rgba(255, 255, 255, 0.42);
-  --lg-lo: rgba(255, 255, 255, 0.08);
-  --lg-edge: rgba(255, 255, 255, 0.09);
+  --lg-lens: rgba(255, 255, 255, 0.13);
+  --lg-rim: rgba(255, 255, 255, 0.2);
+  --lg-hi: rgba(255, 255, 255, 0.48);
+  --lg-lo: rgba(255, 255, 255, 0.1);
+  --lg-edge: rgba(255, 255, 255, 0.1);
 
   /* Motion & Springs */
   --snap: cubic-bezier(0.2, 0.9, 0.25, 1);
@@ -60,12 +64,12 @@
 }
 
 :root[data-theme='light'] {
-  --bg: #f4f4f5;
-  --bg-2: #ececef;
+  --bg: #f4f4f6;
+  --bg-2: #eaeaee;
   --card: #ffffff;
-  --card-2: #f4f4f6;
-  --rule: #dedee3;
-  --rule-2: #c8c8cf;
+  --card-2: #f4f4f7;
+  --rule: #dedee4;
+  --rule-2: #c6c6cf;
   --ink: #09090b;
   --ink-15: #18181b;
   --ink-2: #3f3f46;
@@ -77,20 +81,23 @@
   --live: #4a6100;
   --hot: #d9481f;
 
-  --lg-bar-bg: rgba(236, 236, 239, 0.74);
-  --lg-rail-bg: rgba(244, 244, 245, 0.72);
-  --lg-panel: rgba(255, 255, 255, 0.72);
-  --lg-sheet: rgba(255, 255, 255, 0.86);
-  --lg-veil: rgba(9, 9, 11, 0.38);
+  --lg-glass: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.46) 50%,
+    rgba(255, 255, 255, 0.6) 100%
+  );
+  --lg-panel: rgba(255, 255, 255, 0.54);
+  --lg-sheet: rgba(255, 255, 255, 0.78);
+  --lg-veil: rgba(9, 9, 11, 0.36);
   --lg-well: rgba(9, 9, 11, 0.05);
   --lg-lens: rgba(255, 255, 255, 0.95);
-  --lg-rim: rgba(9, 9, 11, 0.12);
-  --lg-hi: rgba(255, 255, 255, 0.9);
-  --lg-lo: rgba(9, 9, 11, 0.07);
+  --lg-rim: rgba(255, 255, 255, 0.8);
+  --lg-hi: rgba(255, 255, 255, 0.95);
+  --lg-lo: rgba(9, 9, 11, 0.08);
   --lg-edge: rgba(9, 9, 11, 0.09);
 }
 
-/* IMPORTANT: use overflow-x: clip (not hidden) so position: sticky works cleanly */
 html, body, #root {
   max-width: 100%;
   overflow-x: clip;
@@ -129,46 +136,95 @@ code, pre, .font-mono {
 }
 
 /* ============================================================================
-   LIQUID GLASS CHROME (Sticky Floating Layers)
+   AMBIENT LUMINOUS BACKDROP (Gives Liquid Glass visible color to refract)
    ============================================================================ */
-.lg-bar {
+.ambient-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 46% 32% at 18% 0%, rgba(200, 255, 0, 0.095), transparent 72%),
+    radial-gradient(ellipse 40% 28% at 84% 4%, rgba(56, 189, 248, 0.065), transparent 72%),
+    radial-gradient(ellipse 50% 35% at 50% 100%, rgba(200, 255, 0, 0.035), transparent 75%);
+}
+
+:root[data-theme='light'] .ambient-canvas {
+  background:
+    radial-gradient(ellipse 46% 32% at 18% 0%, rgba(200, 255, 0, 0.18), transparent 72%),
+    radial-gradient(ellipse 40% 28% at 84% 4%, rgba(56, 189, 248, 0.12), transparent 72%);
+}
+
+/* ============================================================================
+   FLOATING LIQUID GLASS CHROME (True optical refraction + specular bevel)
+   ============================================================================ */
+.lg-nav-shell {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 62px;
-  background: var(--lg-bar-bg);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid var(--lg-edge);
+  padding: 10px 12px 6px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--bg) 72%, transparent) 0%,
+    color-mix(in oklab, var(--bg) 25%, transparent) 60%,
+    transparent 100%
+  );
 }
 
-.lg-bar::after {
+@media (min-width: 640px) {
+  .lg-nav-shell {
+    padding: 12px 24px 8px;
+  }
+}
+
+.lg-glass-pill {
+  pointer-events: auto;
+  position: relative;
+  background: var(--lg-glass);
+  backdrop-filter: blur(26px) saturate(195%) brightness(1.08);
+  -webkit-backdrop-filter: blur(26px) saturate(195%) brightness(1.08);
+  border: 0.5px solid var(--lg-rim);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 1.5px 0 0 var(--lg-hi),
+    inset 0 -1px 0 0 var(--lg-lo),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.18),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.08),
+    0 18px 46px -12px rgba(0, 0, 0, 0.72),
+    0 3px 12px rgba(0, 0, 0, 0.34);
+}
+
+/* Specular top glass highlight arc for liquid curvature */
+.lg-glass-pill::before {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 16px;
+  left: 18px;
+  right: 18px;
+  top: 1px;
+  height: 45%;
+  border-radius: 999px;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(7, 7, 8, 0.45), transparent);
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.14),
+    rgba(255, 255, 255, 0.02) 60%,
+    transparent
+  );
 }
 
-:root[data-theme='light'] .lg-bar::after {
-  background: linear-gradient(to bottom, rgba(244, 244, 245, 0.55), transparent);
-}
-
-.lg-rail {
-  background: var(--lg-rail-bg);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
-  border-bottom: 1px solid var(--lg-edge);
-  box-shadow: inset 0 -0.5px 0 var(--lg-edge), 0 12px 26px -18px rgba(0, 0, 0, 0.55);
+:root[data-theme='light'] .lg-glass-pill {
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 0 rgba(9, 9, 11, 0.08),
+    0 16px 38px -12px rgba(9, 9, 11, 0.16),
+    0 2px 8px rgba(9, 9, 11, 0.06);
 }
 
 .lg-panel {
-  background: var(--lg-panel);
-  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
-  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+  background: var(--lg-glass);
+  backdrop-filter: blur(var(--lg-blur)) saturate(190%) brightness(1.06);
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(190%) brightness(1.06);
   border: 0.5px solid var(--lg-rim);
   box-shadow:
     inset 1px 1px 0 -0.5px var(--lg-hi),
@@ -177,15 +233,15 @@ code, pre, .font-mono {
 }
 
 .lg-tabbar {
-  background: var(--lg-panel);
-  backdrop-filter: blur(24px) saturate(185%);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  background: var(--lg-glass);
+  backdrop-filter: blur(26px) saturate(195%) brightness(1.08);
+  -webkit-backdrop-filter: blur(26px) saturate(195%) brightness(1.08);
   border: 0.5px solid var(--lg-rim);
   border-radius: 999px;
   box-shadow:
-    inset 1px 1px 0 -0.5px var(--lg-hi),
-    inset -1px -1px 0 -0.5px var(--lg-lo),
-    0 18px 46px -10px rgba(0, 0, 0, 0.65);
+    inset 0 1.5px 0 0 var(--lg-hi),
+    inset 0 -1px 0 0 var(--lg-lo),
+    0 18px 46px -10px rgba(0, 0, 0, 0.7);
 }
 
 /* Segmented Control Well + Sliding Glass Lens */
@@ -252,17 +308,26 @@ code, pre, .font-mono {
   background: var(--card);
   border: 1px solid var(--rule);
   border-radius: 16px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 8px 24px -16px rgba(0, 0, 0, 0.55);
   transition:
     border-color var(--d-ui) var(--snap),
     background-color var(--d-ui) var(--snap),
     box-shadow var(--d-ui) var(--snap),
-    transform var(--d-press) var(--snap);
+    transform var(--d-ui) var(--snap);
 }
 
 .id-card:hover {
   border-color: var(--rule-2);
-  background: color-mix(in oklab, var(--card-2) 40%, var(--card));
+  background: color-mix(in oklab, var(--card-2) 45%, var(--card));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 14px 30px -16px rgba(0, 0, 0, 0.65);
+}
+
+.id-card-interactive:hover {
+  transform: translateY(-1px);
 }
 
 .id-card-interactive:active {
@@ -270,12 +335,15 @@ code, pre, .font-mono {
 }
 
 .id-card[aria-current='true'] {
-  border-color: rgba(250, 250, 250, 0.35);
-  background: color-mix(in oklab, var(--card-2) 70%, var(--card));
+  border-color: rgba(200, 255, 0, 0.36);
+  background: color-mix(in oklab, var(--card-2) 72%, var(--card));
+  box-shadow:
+    0 1px 0 rgba(200, 255, 0, 0.1) inset,
+    0 16px 34px -16px rgba(0, 0, 0, 0.7);
 }
 
 :root[data-theme='light'] .id-card[aria-current='true'] {
-  border-color: rgba(9, 9, 11, 0.32);
+  border-color: rgba(74, 97, 0, 0.4);
 }
 
 .id-card[aria-current='true']::before {
@@ -293,13 +361,16 @@ code, pre, .font-mono {
   background: var(--card);
   border: 1px solid var(--rule);
   border-radius: 16px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 14px 38px -18px rgba(0, 0, 0, 0.6);
 }
 
 .id-plate {
-  background: var(--card-2);
+  background: linear-gradient(145deg, var(--card-2), var(--bg-2));
   border: 1px solid var(--rule);
-  border-radius: 10px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Pill Buttons */
@@ -316,7 +387,7 @@ code, pre, .font-mono {
 
 .pill-cta:hover {
   filter: brightness(1.06);
-  box-shadow: 0 0 24px -6px rgba(200, 255, 0, 0.48);
+  box-shadow: 0 0 24px -5px rgba(200, 255, 0, 0.55);
 }
 
 .pill-cta:active {
@@ -362,25 +433,8 @@ code, pre, .font-mono {
   box-shadow: 0 0 0 3px rgba(200, 255, 0, 0.14);
 }
 
-/* Smooth Ambient Lime Hero Glow */
-.ambient-lime-glow {
-  position: relative;
-}
-.ambient-lime-glow::before {
-  content: '';
-  position: absolute;
-  inset: -48px -24px;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse 52% 64% at 45% 42%,
-    rgba(200, 255, 0, 0.08),
-    transparent 70%
-  );
-  z-index: 0;
-}
-
 /* ============================================================================
-   GPU-COMPOSITED REVEAL ANIMATIONS (No blur filters on containers)
+   GPU-COMPOSITED REVEAL ANIMATIONS
    ============================================================================ */
 @keyframes beat {
   0%, 60% {
@@ -402,7 +456,7 @@ code, pre, .font-mono {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -413,7 +467,7 @@ code, pre, .font-mono {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
