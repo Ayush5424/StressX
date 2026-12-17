@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LayoutDashboard, PlusCircle, Activity, FileText, Sun, Moon } from 'lucide-react';
 import { getOrCreateUserId } from '../services/api';
 
@@ -6,6 +6,12 @@ interface HeaderProps {
   currentView: string;
   onViewChange: (view: string) => void;
   hasActiveAudit: boolean;
+}
+
+interface LensRect {
+  x: number;
+  w: number;
+  ready: boolean;
 }
 
 export const RadarLogo: React.FC<{ className?: string; size?: number }> = ({ className = '', size = 24 }) => (
@@ -41,6 +47,20 @@ export const RadarLogo: React.FC<{ className?: string; size?: number }> = ({ cla
 export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasActiveAudit }) => {
   const [userId, setUserId] = useState<string>('');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [scrolled, setScrolled] = useState(false);
+
+  const pillRef = useRef<HTMLDivElement>(null);
+  const pointerRafRef = useRef<number | null>(null);
+
+  const navRef = useRef<HTMLElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [activeLens, setActiveLens] = useState<LensRect>({ x: 0, w: 0, ready: false });
+  const [hoverLens, setHoverLens] = useState<LensRect>({ x: 0, w: 0, ready: false });
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [mobileLens, setMobileLens] = useState<LensRect>({ x: 0, w: 0, ready: false });
 
   useEffect(() => {
     setUserId(getOrCreateUserId());
@@ -50,6 +70,121 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
       setTheme('light');
     }
   }, []);
+
+  // Scroll-reactive navbar elevation throttled via rAF
+  useEffect(() => {
+    let rafId: number | null = null;
+    const syncScroll = () => {
+      rafId = null;
+      const isScrolled = window.scrollY > 12;
+      setScrolled((prev) => (prev === isScrolled ? prev : isScrolled));
+    };
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(syncScroll);
+      }
+    };
+    syncScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pointerRafRef.current !== null) {
+        cancelAnimationFrame(pointerRafRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const pill = pillRef.current;
+    if (!pill) return;
+    const rect = pill.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    if (pointerRafRef.current !== null) {
+      cancelAnimationFrame(pointerRafRef.current);
+    }
+    pointerRafRef.current = requestAnimationFrame(() => {
+      pill.style.setProperty('--mx', `${x.toFixed(1)}px`);
+      pill.style.setProperty('--my', `${y.toFixed(1)}px`);
+      pill.style.setProperty('--glare', '1');
+      pointerRafRef.current = null;
+    });
+  }, []);
+
+  const handlePointerLeave = useCallback(() => {
+    if (pointerRafRef.current !== null) {
+      cancelAnimationFrame(pointerRafRef.current);
+      pointerRafRef.current = null;
+    }
+    pillRef.current?.style.setProperty('--glare', '0');
+  }, []);
+
+  const measureDesktop = useCallback(() => {
+    const activeBtn = tabRefs.current[currentView];
+    if (activeBtn) {
+      setActiveLens({
+        x: activeBtn.offsetLeft,
+        w: activeBtn.offsetWidth,
+        ready: true,
+      });
+    }
+    if (hoveredId) {
+      const hoverBtn = tabRefs.current[hoveredId];
+      if (hoverBtn) {
+        setHoverLens({
+          x: hoverBtn.offsetLeft,
+          w: hoverBtn.offsetWidth,
+          ready: true,
+        });
+      }
+    }
+  }, [currentView, hoveredId]);
+
+  const measureMobile = useCallback(() => {
+    const activeMobileBtn = mobileTabRefs.current[currentView];
+    if (activeMobileBtn) {
+      setMobileLens({
+        x: activeMobileBtn.offsetLeft,
+        w: activeMobileBtn.offsetWidth,
+        ready: true,
+      });
+    }
+  }, [currentView]);
+
+  useLayoutEffect(() => {
+    measureDesktop();
+    measureMobile();
+
+    const ro = new ResizeObserver(() => {
+      measureDesktop();
+      measureMobile();
+    });
+    if (navRef.current) ro.observe(navRef.current);
+    if (mobileNavRef.current) ro.observe(mobileNavRef.current);
+    Object.values(tabRefs.current).forEach((el) => {
+      if (el) ro.observe(el);
+    });
+    Object.values(mobileTabRefs.current).forEach((el) => {
+      if (el) ro.observe(el);
+    });
+
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) {
+      fontsReady.then(() => {
+        measureDesktop();
+        measureMobile();
+      });
+    }
+
+    return () => ro.disconnect();
+  }, [measureDesktop, measureMobile, hasActiveAudit]);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -75,13 +210,22 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
     <>
       {/* Floating Liquid Glass Capsule Navbar */}
       <header className="lg-nav-shell w-full">
-        <div className="lg-glass-pill max-w-[1320px] mx-auto h-[56px] px-3.5 sm:px-5 flex items-center justify-between gap-3">
-          {/* Left: Brand + Glass Nav Pills */}
-          <div className="flex items-center gap-4 sm:gap-6 min-w-0 relative z-10">
+        <div
+          ref={pillRef}
+          data-scrolled={scrolled ? 'true' : 'false'}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+          className="lg-glass-pill max-w-[1320px] mx-auto h-[56px] px-3 sm:px-4 flex items-center justify-between gap-3"
+        >
+          {/* Pointer-tracking caustic glass light sheen */}
+          <div className="lg-sheen" aria-hidden="true" />
+
+          {/* Left: Static Brand + Gliding Glass Nav Pills */}
+          <div className="flex items-center gap-4 sm:gap-5 min-w-0 relative z-10">
             <button
               type="button"
               onClick={() => onViewChange('dashboard')}
-              className="flex items-center gap-2.5 cursor-pointer select-none shrink-0"
+              className="flex items-center gap-2.5 px-1.5 py-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
             >
               <RadarLogo size={25} />
               <span
@@ -92,18 +236,56 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
               </span>
             </button>
 
-            <nav className="hidden md:flex items-center gap-1">
+            <nav
+              ref={navRef}
+              onPointerLeave={() => setHoveredId(null)}
+              className="hidden md:inline-flex nav-track"
+              aria-label="Primary navigation"
+            >
+              {/* Soft hover follower pill */}
+              {hoverLens.ready && (
+                <span
+                  aria-hidden="true"
+                  className="nav-hover-lens"
+                  style={{
+                    width: `${hoverLens.w}px`,
+                    transform: `translate3d(${hoverLens.x}px, 0, 0)`,
+                    opacity: hoveredId && hoveredId !== currentView ? 1 : 0,
+                  }}
+                />
+              )}
+
+              {/* Spring-gliding convex glass active pill */}
+              {activeLens.ready && (
+                <span
+                  aria-hidden="true"
+                  className="nav-active-lens"
+                  style={{
+                    width: `${activeLens.w}px`,
+                    transform: `translate3d(${activeLens.x}px, 0, 0)`,
+                  }}
+                />
+              )}
+
               {navItems.map((item) => {
                 const isActive = currentView === item.id;
                 return (
                   <button
                     key={item.id}
+                    ref={(el) => {
+                      tabRefs.current[item.id] = el;
+                    }}
+                    type="button"
+                    data-active={isActive}
+                    onPointerEnter={() => {
+                      setHoveredId(item.id);
+                      const el = tabRefs.current[item.id];
+                      if (el) {
+                        setHoverLens({ x: el.offsetLeft, w: el.offsetWidth, ready: true });
+                      }
+                    }}
                     onClick={() => onViewChange(item.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-[13.5px] font-medium transition flex items-center gap-1.5 ${
-                      isActive
-                        ? 'bg-[var(--lg-lens)] text-[var(--ink)] shadow-[inset_1px_1px_0_-0.5px_var(--lg-hi),inset_-1px_-1px_0_-0.5px_var(--lg-lo)]'
-                        : 'text-[var(--ink-2)] hover:text-[var(--ink)] hover:bg-white/[0.05]'
-                    }`}
+                    className="nav-item"
                   >
                     <span>{item.label}</span>
                     {item.live && (
@@ -118,7 +300,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
           {/* Right: Live Pulse + Workspace ID + Theme + Lime CTA */}
           <div className="flex items-center gap-2 shrink-0 relative z-10">
             <div
-              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[12px]"
+              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--lg-well)] border border-[var(--lg-edge)] text-[12px] backdrop-blur-md"
               title={`Isolated Workspace: ${userId}`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
@@ -130,7 +312,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
             <button
               type="button"
               onClick={toggleTheme}
-              className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] flex items-center justify-center text-[var(--ink-2)] hover:text-[var(--ink)] transition"
+              className="nav-circle-btn w-8 h-8 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] flex items-center justify-center text-[var(--ink-2)] hover:text-[var(--ink)]"
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
               aria-label="Toggle theme"
             >
@@ -151,24 +333,37 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
 
       {/* Mobile Floating Liquid-Glass Bottom Tab Bar */}
       <nav
+        ref={mobileNavRef}
         className="md:hidden fixed bottom-3 left-3 right-3 z-40 lg-tabbar px-2 py-1.5 flex items-center justify-around max-w-md mx-auto"
-        aria-label="Primary navigation"
+        aria-label="Mobile navigation"
       >
+        {mobileLens.ready && (
+          <span
+            aria-hidden="true"
+            className="nav-mobile-lens"
+            style={{
+              width: `${mobileLens.w}px`,
+              transform: `translate3d(${mobileLens.x}px, 0, 0)`,
+            }}
+          />
+        )}
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentView === item.id;
           return (
             <button
               key={item.id}
+              ref={(el) => {
+                mobileTabRefs.current[item.id] = el;
+              }}
+              type="button"
               onClick={() => onViewChange(item.id)}
-              className={`relative flex-1 py-1.5 px-2 rounded-full flex flex-col items-center justify-center gap-0.5 transition ${
-                isActive
-                  ? 'bg-[var(--lg-lens)] text-[var(--ink)] shadow-[inset_1px_1px_0_-0.5px_var(--lg-hi)]'
-                  : 'text-[var(--ink-3)] hover:text-[var(--ink)]'
+              className={`relative z-10 flex-1 py-1.5 px-2 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 active:scale-95 ${
+                isActive ? 'text-[var(--ink)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'
               }`}
             >
               <div className="relative">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-[var(--accent)]' : ''}`} />
+                <Icon className={`w-4 h-4 transition-colors duration-200 ${isActive ? 'text-[var(--accent)]' : ''}`} />
                 {item.live && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat absolute -top-0.5 -right-1.5" />
                 )}
