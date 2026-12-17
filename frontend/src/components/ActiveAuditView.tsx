@@ -25,6 +25,7 @@ import {
   stopAudit,
 } from '../services/api';
 import { RadarLogo } from './Header';
+import { SegmentedControl } from './SegmentedControl';
 
 interface ActiveAuditViewProps {
   auditId: string;
@@ -194,7 +195,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
   const isRunning = status === 'RUNNING' || isSandboxing;
 
   return (
-    <div className="space-y-5 w-full max-w-full overflow-hidden fx-in">
+    <div className="space-y-5 w-full max-w-full fx-in">
       {/* Top Cockpit Header */}
       <div className="id-pane p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0 flex-1">
@@ -439,19 +440,17 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
               </h3>
             </div>
 
-            <div className="seg">
-              {(['all', 'testing', 'tested', 'discovered'] as const).map((filter) => (
-                <button
-                  key={filter}
-                  type="button"
-                  data-active={surfaceFilter === filter}
-                  onClick={() => setSurfaceFilter(filter)}
-                  className="seg-btn !py-1 !px-2.5 !text-[11px] capitalize"
-                >
-                  {filter}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              compact
+              value={surfaceFilter as 'all' | 'testing' | 'tested' | 'discovered'}
+              onChange={(val) => setSurfaceFilter(val)}
+              options={[
+                { value: 'all', label: <span className="capitalize">all</span> },
+                { value: 'testing', label: <span className="capitalize">testing</span> },
+                { value: 'tested', label: <span className="capitalize">tested</span> },
+                { value: 'discovered', label: <span className="capitalize">discovered</span> },
+              ]}
+            />
           </div>
 
           <div className="p-4 flex-1 overflow-y-auto space-y-2">

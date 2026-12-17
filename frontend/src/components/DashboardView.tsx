@@ -16,6 +16,7 @@ import {
 import { GlobalStats, ReportSummary, ReportDossier } from '../types/audit';
 import { fetchGlobalStats, fetchReportsList, fetchReportDetails } from '../services/api';
 import { RadarLogo } from './Header';
+import { SegmentedControl } from './SegmentedControl';
 
 interface DashboardViewProps {
   onStartNewAudit: () => void;
@@ -162,32 +163,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="max-w-[1320px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Segmented Pill Tabs + Search */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
-            <div className="seg shrink-0 self-start">
-              <button
-                type="button"
-                data-active={filterTab === 'all'}
-                onClick={() => setFilterTab('all')}
-                className="seg-btn"
-              >
-                All <span className="font-mono text-[11px] opacity-70 ml-1">{reports.length}</span>
-              </button>
-              <button
-                type="button"
-                data-active={filterTab === 'completed'}
-                onClick={() => setFilterTab('completed')}
-                className="seg-btn"
-              >
-                Completed <span className="font-mono text-[11px] opacity-70 ml-1">{completedCount}</span>
-              </button>
-              <button
-                type="button"
-                data-active={filterTab === 'vulnerable'}
-                onClick={() => setFilterTab('vulnerable')}
-                className="seg-btn"
-              >
-                Vulnerable <span className="font-mono text-[11px] opacity-70 ml-1">{vulnerableCount}</span>
-              </button>
-            </div>
+            <SegmentedControl
+              value={filterTab}
+              onChange={(val) => setFilterTab(val)}
+              className="shrink-0 self-start"
+              options={[
+                {
+                  value: 'all',
+                  label: (
+                    <>
+                      All <span className="font-mono text-[11px] opacity-70 ml-1">{reports.length}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: 'completed',
+                  label: (
+                    <>
+                      Completed <span className="font-mono text-[11px] opacity-70 ml-1">{completedCount}</span>
+                    </>
+                  ),
+                },
+                {
+                  value: 'vulnerable',
+                  label: (
+                    <>
+                      Vulnerable <span className="font-mono text-[11px] opacity-70 ml-1">{vulnerableCount}</span>
+                    </>
+                  ),
+                },
+              ]}
+            />
 
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-[var(--ink-3)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

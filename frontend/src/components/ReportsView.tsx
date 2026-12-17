@@ -30,6 +30,7 @@ import {
   ReplayAttackResponse,
 } from '../types/audit';
 import { fetchReportsList, fetchReportDetails, replayAttack } from '../services/api';
+import { SegmentedControl } from './SegmentedControl';
 
 interface ReportsViewProps {
   initialAuditId?: string | null;
@@ -545,44 +546,48 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
               {/* Liquid-Glass Segmented Tabs */}
               <div className="overflow-x-auto pb-1">
-                <div className="seg">
-                  <button
-                    type="button"
-                    data-active={activeTab === 'findings'}
-                    onClick={() => setActiveTab('findings')}
-                    className="seg-btn flex items-center gap-1.5"
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    <span>Findings ({findingsList.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-active={activeTab === 'summary'}
-                    onClick={() => setActiveTab('summary')}
-                    className="seg-btn flex items-center gap-1.5"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Executive Summary</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-active={activeTab === 'actions'}
-                    onClick={() => setActiveTab('actions')}
-                    className="seg-btn flex items-center gap-1.5"
-                  >
-                    <Activity className="w-3.5 h-3.5" />
-                    <span>Action Timeline ({dossier?.actions?.length || 0})</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-active={activeTab === 'raw'}
-                    onClick={() => setActiveTab('raw')}
-                    className="seg-btn flex items-center gap-1.5"
-                  >
-                    <Terminal className="w-3.5 h-3.5" />
-                    <span>Raw Dossier</span>
-                  </button>
-                </div>
+                <SegmentedControl
+                  value={activeTab}
+                  onChange={(val) => setActiveTab(val)}
+                  options={[
+                    {
+                      value: 'findings',
+                      label: (
+                        <span className="flex items-center gap-1.5">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          <span>Findings ({findingsList.length})</span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: 'summary',
+                      label: (
+                        <span className="flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Executive Summary</span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: 'actions',
+                      label: (
+                        <span className="flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5" />
+                          <span>Action Timeline ({dossier?.actions?.length || 0})</span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: 'raw',
+                      label: (
+                        <span className="flex items-center gap-1.5">
+                          <Terminal className="w-3.5 h-3.5" />
+                          <span>Raw Dossier</span>
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
               </div>
 
               {/* TAB 1: FINDINGS */}

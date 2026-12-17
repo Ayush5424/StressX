@@ -22,26 +22,27 @@
 
   /* Liquid Glass */
   --lg-blur: 22px;
-  --lg-sat: 1.7;
-  --lg-panel: rgba(26, 26, 30, 0.34);
-  --lg-sheet: rgba(18, 18, 21, 0.56);
-  --lg-veil: rgba(5, 5, 6, 0.64);
-  --lg-well: rgba(255, 255, 255, 0.035);
-  --lg-ctl: rgba(255, 255, 255, 0.055);
-  --lg-lens: rgba(255, 255, 255, 0.11);
+  --lg-sat: 1.75;
+  --lg-bar-bg: rgba(11, 11, 13, 0.68);
+  --lg-rail-bg: rgba(7, 7, 8, 0.64);
+  --lg-panel: rgba(24, 24, 28, 0.52);
+  --lg-sheet: rgba(18, 18, 22, 0.72);
+  --lg-veil: rgba(5, 5, 6, 0.66);
+  --lg-well: rgba(255, 255, 255, 0.04);
+  --lg-lens: rgba(255, 255, 255, 0.12);
   --lg-rim: rgba(255, 255, 255, 0.14);
-  --lg-hi: rgba(255, 255, 255, 0.46);
-  --lg-lo: rgba(255, 255, 255, 0.1);
+  --lg-hi: rgba(255, 255, 255, 0.42);
+  --lg-lo: rgba(255, 255, 255, 0.08);
   --lg-edge: rgba(255, 255, 255, 0.09);
 
   /* Motion & Springs */
   --snap: cubic-bezier(0.2, 0.9, 0.25, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --spring: cubic-bezier(0.34, 1.25, 0.64, 1);
   --d-press: 0.14s;
   --d-ui: 0.2s;
-  --d-sheet: 0.3s;
-  --d-reveal: 0.7s;
+  --d-spring: 0.42s;
+  --d-reveal: 0.38s;
 
   /* Fonts */
   --display: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -52,11 +53,8 @@
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
     --spring: linear(
-      0, 0.0243, 0.0858, 0.1726, 0.2747, 0.3845, 0.4963, 0.6054,
-      0.7082, 0.8017, 0.8842, 0.9541, 1.0108, 1.0545, 1.0857, 1.1057,
-      1.1157, 1.1173, 1.1121, 1.1018, 1.0879, 1.0718, 1.0548, 1.038,
-      1.0221, 1.0079, 0.9959, 0.9862, 0.979, 0.9742, 0.9716, 0.9711,
-      0.9722, 0.9748, 0.9784, 0.9827, 0.9873, 0.992, 0.9964, 1.0002, 1
+      0, 0.04, 0.14, 0.29, 0.46, 0.63, 0.78, 0.91, 1.0,
+      1.05, 1.07, 1.06, 1.04, 1.02, 1.0, 0.99, 0.99, 1.0, 1
     );
   }
 }
@@ -79,21 +77,23 @@
   --live: #4a6100;
   --hot: #d9481f;
 
-  --lg-panel: rgba(255, 255, 255, 0.68);
-  --lg-sheet: rgba(255, 255, 255, 0.84);
-  --lg-veil: rgba(9, 9, 11, 0.36);
-  --lg-well: rgba(9, 9, 11, 0.045);
-  --lg-ctl: rgba(9, 9, 11, 0.06);
-  --lg-lens: rgba(255, 255, 255, 0.92);
+  --lg-bar-bg: rgba(236, 236, 239, 0.74);
+  --lg-rail-bg: rgba(244, 244, 245, 0.72);
+  --lg-panel: rgba(255, 255, 255, 0.72);
+  --lg-sheet: rgba(255, 255, 255, 0.86);
+  --lg-veil: rgba(9, 9, 11, 0.38);
+  --lg-well: rgba(9, 9, 11, 0.05);
+  --lg-lens: rgba(255, 255, 255, 0.95);
   --lg-rim: rgba(9, 9, 11, 0.12);
-  --lg-hi: rgba(255, 255, 255, 0.85);
-  --lg-lo: rgba(9, 9, 11, 0.08);
-  --lg-edge: rgba(9, 9, 11, 0.08);
+  --lg-hi: rgba(255, 255, 255, 0.9);
+  --lg-lo: rgba(9, 9, 11, 0.07);
+  --lg-edge: rgba(9, 9, 11, 0.09);
 }
 
+/* IMPORTANT: use overflow-x: clip (not hidden) so position: sticky works cleanly */
 html, body, #root {
-  max-width: 100vw;
-  overflow-x: hidden;
+  max-width: 100%;
+  overflow-x: clip;
   width: 100%;
 }
 
@@ -106,7 +106,6 @@ body {
   color: var(--ink);
   font-family: var(--ui);
   min-height: 100vh;
-  overflow-x: hidden;
   transition: background-color 0.25s var(--ease-out), color 0.25s var(--ease-out);
 }
 
@@ -114,7 +113,6 @@ code, pre, .font-mono {
   font-family: var(--mono);
 }
 
-/* Custom Dark Zinc Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -131,14 +129,14 @@ code, pre, .font-mono {
 }
 
 /* ============================================================================
-   INTERNDOOR-STYLE LIQUID GLASS CHROME (Floating Layers Only)
+   LIQUID GLASS CHROME (Sticky Floating Layers)
    ============================================================================ */
 .lg-bar {
   position: sticky;
   top: 0;
   z-index: 40;
   height: 62px;
-  background: color-mix(in oklab, var(--bg-2) 82%, transparent);
+  background: var(--lg-bar-bg);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-bottom: 1px solid var(--lg-edge);
@@ -150,15 +148,19 @@ code, pre, .font-mono {
   left: 0;
   right: 0;
   top: 100%;
-  height: 18px;
+  height: 16px;
   pointer-events: none;
-  background: linear-gradient(to bottom, color-mix(in oklab, var(--bg) 55%, transparent), transparent);
+  background: linear-gradient(to bottom, rgba(7, 7, 8, 0.45), transparent);
+}
+
+:root[data-theme='light'] .lg-bar::after {
+  background: linear-gradient(to bottom, rgba(244, 244, 245, 0.55), transparent);
 }
 
 .lg-rail {
-  background: color-mix(in oklab, var(--bg) 78%, transparent);
-  backdrop-filter: blur(24px) saturate(1.7);
-  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  background: var(--lg-rail-bg);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
   border-bottom: 1px solid var(--lg-edge);
   box-shadow: inset 0 -0.5px 0 var(--lg-edge), 0 12px 26px -18px rgba(0, 0, 0, 0.55);
 }
@@ -171,35 +173,24 @@ code, pre, .font-mono {
   box-shadow:
     inset 1px 1px 0 -0.5px var(--lg-hi),
     inset -1px -1px 0 -0.5px var(--lg-lo),
-    0 22px 54px -14px rgba(0, 0, 0, 0.62),
-    0 3px 10px rgba(0, 0, 0, 0.3);
-}
-
-.lg-sheet {
-  background: var(--lg-sheet);
-  backdrop-filter: blur(28px) saturate(1.85);
-  -webkit-backdrop-filter: blur(28px) saturate(1.85);
-  border: 0.5px solid var(--lg-rim);
-  box-shadow:
-    inset 1px 1px 0 -0.5px var(--lg-hi),
-    inset -1px -1px 0 -0.5px var(--lg-lo),
-    0 28px 70px -16px rgba(0, 0, 0, 0.72);
+    0 20px 48px -14px rgba(0, 0, 0, 0.58);
 }
 
 .lg-tabbar {
   background: var(--lg-panel);
-  backdrop-filter: blur(26px) saturate(1.85);
-  -webkit-backdrop-filter: blur(26px) saturate(1.85);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
   border: 0.5px solid var(--lg-rim);
   border-radius: 999px;
   box-shadow:
     inset 1px 1px 0 -0.5px var(--lg-hi),
     inset -1px -1px 0 -0.5px var(--lg-lo),
-    0 18px 46px -10px rgba(0, 0, 0, 0.7);
+    0 18px 46px -10px rgba(0, 0, 0, 0.65);
 }
 
-/* Segmented Control Well + Lens */
+/* Segmented Control Well + Sliding Glass Lens */
 .seg {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -210,14 +201,34 @@ code, pre, .font-mono {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
+.seg-lens {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--lg-lens);
+  border: 0.5px solid var(--lg-rim);
+  box-shadow:
+    inset 1px 1px 0 -0.5px var(--lg-hi),
+    inset -1px -1px 0 -0.5px var(--lg-lo),
+    0 3px 10px rgba(0, 0, 0, 0.3);
+  transition:
+    transform var(--d-spring) var(--spring),
+    width var(--d-spring) var(--spring);
+  pointer-events: none;
+  z-index: 0;
+}
+
 .seg-btn {
   position: relative;
+  z-index: 1;
   border-radius: 999px;
   padding: 6px 14px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-2);
-  transition: color var(--d-ui) var(--snap), background-color var(--d-ui) var(--snap), transform var(--d-press) var(--spring);
+  transition: color var(--d-ui) var(--snap), transform var(--d-press) var(--snap);
   white-space: nowrap;
 }
 
@@ -231,11 +242,6 @@ code, pre, .font-mono {
 
 .seg-btn[data-active='true'] {
   color: var(--ink);
-  background: var(--lg-lens);
-  box-shadow:
-    inset 1px 1px 0 -0.5px var(--lg-hi),
-    inset -1px -1px 0 -0.5px var(--lg-lo),
-    0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
 /* ============================================================================
@@ -250,11 +256,13 @@ code, pre, .font-mono {
   transition:
     border-color var(--d-ui) var(--snap),
     background-color var(--d-ui) var(--snap),
-    transform var(--d-press) var(--spring);
+    box-shadow var(--d-ui) var(--snap),
+    transform var(--d-press) var(--snap);
 }
 
 .id-card:hover {
   border-color: var(--rule-2);
+  background: color-mix(in oklab, var(--card-2) 40%, var(--card));
 }
 
 .id-card-interactive:active {
@@ -262,8 +270,12 @@ code, pre, .font-mono {
 }
 
 .id-card[aria-current='true'] {
-  border-color: color-mix(in oklab, var(--ink) 40%, transparent);
-  background: color-mix(in oklab, var(--card-2) 65%, var(--card));
+  border-color: rgba(250, 250, 250, 0.35);
+  background: color-mix(in oklab, var(--card-2) 70%, var(--card));
+}
+
+:root[data-theme='light'] .id-card[aria-current='true'] {
+  border-color: rgba(9, 9, 11, 0.32);
 }
 
 .id-card[aria-current='true']::before {
@@ -274,7 +286,7 @@ code, pre, .font-mono {
   bottom: 14px;
   width: 4px;
   border-radius: 0 4px 4px 0;
-  background: var(--ink);
+  background: var(--accent);
 }
 
 .id-pane {
@@ -296,12 +308,15 @@ code, pre, .font-mono {
   color: var(--cta-ink);
   font-weight: 700;
   border-radius: 999px;
-  transition: filter var(--d-ui) var(--snap), transform var(--d-press) var(--spring), box-shadow var(--d-ui) var(--snap);
+  transition:
+    filter var(--d-ui) var(--snap),
+    transform var(--d-press) var(--snap),
+    box-shadow var(--d-ui) var(--snap);
 }
 
 .pill-cta:hover {
   filter: brightness(1.06);
-  box-shadow: 0 0 22px -6px rgba(200, 255, 0, 0.5);
+  box-shadow: 0 0 24px -6px rgba(200, 255, 0, 0.48);
 }
 
 .pill-cta:active {
@@ -314,7 +329,11 @@ code, pre, .font-mono {
   border: 1px solid var(--rule);
   border-radius: 999px;
   font-weight: 500;
-  transition: border-color var(--d-ui) var(--snap), color var(--d-ui) var(--snap), background-color var(--d-ui) var(--snap), transform var(--d-press) var(--spring);
+  transition:
+    border-color var(--d-ui) var(--snap),
+    color var(--d-ui) var(--snap),
+    background-color var(--d-ui) var(--snap),
+    transform var(--d-press) var(--snap);
 }
 
 .pill-dark:hover {
@@ -340,59 +359,35 @@ code, pre, .font-mono {
 .id-input:focus {
   outline: none;
   border-color: var(--rule-2);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 3px rgba(200, 255, 0, 0.14);
 }
 
-/* Ambient Lime Hero/CTA Glow */
+/* Smooth Ambient Lime Hero Glow */
 .ambient-lime-glow {
   position: relative;
 }
 .ambient-lime-glow::before {
   content: '';
   position: absolute;
-  inset: -40px -20px;
+  inset: -48px -24px;
   pointer-events: none;
   background: radial-gradient(
-    ellipse 55% 65% at 50% 40%,
-    rgba(200, 255, 0, 0.085),
+    ellipse 52% 64% at 45% 42%,
+    rgba(200, 255, 0, 0.08),
     transparent 70%
   );
   z-index: 0;
 }
 
-/* Technical Atmospheric Radar Reticle Backdrop */
-.radar-field {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.045;
-  background-image:
-    radial-gradient(circle at 88% 18%, transparent 120px, var(--accent) 121px, transparent 122px),
-    radial-gradient(circle at 88% 18%, transparent 220px, var(--accent) 221px, transparent 222px),
-    radial-gradient(circle at 12% 84%, transparent 150px, var(--accent) 151px, transparent 152px);
-}
-
 /* ============================================================================
-   KEYFRAMES & REVEAL ANIMATIONS
+   GPU-COMPOSITED REVEAL ANIMATIONS (No blur filters on containers)
    ============================================================================ */
-@keyframes sweep {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.radar-sweep {
-  transform-origin: 12px 12px;
-  animation: sweep 2.6s linear infinite;
-}
-
 @keyframes beat {
   0%, 60% {
     opacity: 1;
   }
   61%, 100% {
-    opacity: 0.2;
+    opacity: 0.22;
   }
 }
 
@@ -403,39 +398,33 @@ code, pre, .font-mono {
 @keyframes fxIn {
   from {
     opacity: 0;
-    transform: translateY(16px);
-    filter: blur(8px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes fxRow {
   from {
     opacity: 0;
-    transform: translateY(12px);
-    filter: blur(4px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes lgRise {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.97);
-    filter: blur(6px);
+    transform: translate3d(0, 16px, 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -444,11 +433,11 @@ code, pre, .font-mono {
 }
 
 .fx-row {
-  animation: fxRow 0.52s var(--ease-out) both;
+  animation: fxRow 0.36s var(--ease-out) both;
 }
 
 .lg-rise {
-  animation: lgRise 0.5s var(--spring) both;
+  animation: lgRise var(--d-spring) var(--spring) both;
 }
 
 /* ============================================================================

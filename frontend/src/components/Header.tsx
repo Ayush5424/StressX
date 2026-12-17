@@ -17,13 +17,14 @@ export const RadarLogo: React.FC<{ className?: string; size?: number }> = ({ cla
     className={className}
     aria-hidden="true"
   >
-    <circle cx="12" cy="12" r="9.5" stroke="var(--accent)" strokeWidth="1.5" strokeOpacity="0.45" />
-    <circle cx="12" cy="12" r="5.5" stroke="var(--accent)" strokeWidth="1.2" strokeOpacity="0.28" />
-    <circle cx="12" cy="12" r="1.8" fill="var(--accent)" />
-    <g className="radar-sweep">
-      <path d="M12 12 L19.5 6.5 A9.5 9.5 0 0 1 21.5 12 Z" fill="var(--accent)" fillOpacity="0.22" />
-      <line x1="12" y1="12" x2="19.8" y2="6.5" stroke="var(--accent)" strokeWidth="1.6" strokeLinecap="round" />
-    </g>
+    <rect x="2" y="2" width="20" height="20" rx="6" fill="rgba(200, 255, 0, 0.1)" stroke="var(--accent)" strokeWidth="1.5" strokeOpacity="0.5" />
+    <path
+      d="M12 6.5L16.8 8.7V12.2C16.8 15.2 14.7 17.7 12 18.5C9.3 17.7 7.2 15.2 7.2 12.2V8.7L12 6.5Z"
+      stroke="var(--accent)"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12" r="1.5" fill="var(--accent)" />
   </svg>
 );
 
