@@ -7,7 +7,8 @@ import {
   Layers,
   AlertCircle,
   Loader2,
-  Radio
+  Radio,
+  RotateCcw
 } from 'lucide-react';
 import {
   AuditConfig,
@@ -28,9 +29,10 @@ import {
 interface ActiveAuditViewProps {
   auditId: string;
   onOpenEvidence: (finding: Finding) => void;
+  onRerunAudit?: (auditId: string) => Promise<void>;
 }
 
-export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({ auditId, onOpenEvidence }) => {
+export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({ auditId, onOpenEvidence, onRerunAudit }) => {
   const [config, setConfig] = useState<AuditConfig | null>(null);
   const [status, setStatus] = useState<string>('INITIALIZING');
   const [currentStep, setCurrentStep] = useState<number>(0);
@@ -42,6 +44,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({ auditId, onOpe
   const [activity, setActivity] = useState<AuditActivity | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [stopping, setStopping] = useState<boolean>(false);
+  const [rerunning, setRerunning] = useState<boolean>(false);
   const [sandboxStage, setSandboxStage] = useState<string>('Preparing isolated environment...');
   const [sandboxProgressPct, setSandboxProgressPct] = useState<number>(10);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -75,6 +78,20 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({ auditId, onOpe
   }, [auditId]);
 
   useEffect(() => {
+    // Reset live state when switching to a newly re-run auditId
+    setConfig(null);
+    setStatus('INITIALIZING');
+    setCurrentStep(0);
+    setPhase('INITIALIZING');
+    setEvents([]);
+    setSurface([]);
+    setActivity(null);
+    setFindings([]);
+    setStopping(false);
+    setRerunning(false);
+    setErrorMessage(null);
+    setSandboxProgressPct(10);
+
     // Immediate config load
     fetchAuditConfig(auditId)
       .then((cfg: AuditConfig) => {
@@ -229,6 +246,25 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({ auditId, onOpe
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>{stopping ? 'Stopping...' : 'Stop Audit'}</span>
+            </button>
+          )}
+
+          {onRerunAudit && (status === 'COMPLETED' || status === 'STOPPED' || status === 'FAILED') && (
+            <button
+              onClick={async () => {
+                setRerunning(true);
+                try {
+                  await onRerunAudit(auditId);
+                } catch (err: any) {
+                  alert(err.message || 'Failed to re-run audit');
+                  setRerunning(false);
+                }
+              }}
+              disabled={rerunning}
+              className="px-3 py-1 sm:py-1.5 rounded text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center space-x-1.5 transition disabled:opacity-50"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${rerunning ? 'animate-spin' : ''}`} />
+              <span>{rerunning ? 'Starting...' : 'Re-run Audit'}</span>
             </button>
           )}
         </div>

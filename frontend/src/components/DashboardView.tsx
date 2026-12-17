@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, CheckCircle, ShieldAlert, Folder, PlusCircle, ArrowRight, RefreshCw, Clock } from 'lucide-react';
+import { Activity, CheckCircle, ShieldAlert, Folder, PlusCircle, ArrowRight, RefreshCw, Clock, RotateCcw } from 'lucide-react';
 import { GlobalStats, ReportSummary } from '../types/audit';
 import { fetchGlobalStats, fetchReportsList } from '../services/api';
 
 interface DashboardViewProps {
   onStartNewAudit: () => void;
   onViewReport: (auditId: string) => void;
+  onRerunAudit: (auditId: string) => Promise<void>;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, onViewReport }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, onViewReport, onRerunAudit }) => {
   const [stats, setStats] = useState<GlobalStats>({
     active_audits: 0,
     total_audits: 0,
@@ -18,6 +19,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, o
   });
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rerunningId, setRerunningId] = useState<string | null>(null);
+
+  const handleRerun = async (auditId: string) => {
+    setRerunningId(auditId);
+    try {
+      await onRerunAudit(auditId);
+    } catch (err: any) {
+      alert(err.message || 'Failed to re-run audit');
+      setRerunningId(null);
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -243,13 +255,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, o
                       )}
                     </div>
 
-                    <button
-                      onClick={() => onViewReport(rep.audit_id)}
-                      className="px-3 py-1.5 rounded text-xs font-medium border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 bg-white shadow-sm flex items-center space-x-1 transition shrink-0"
-                    >
-                      <span>View Report</span>
-                      <ArrowRight className="w-3 h-3 text-slate-400" />
-                    </button>
+                    <div className="flex items-center space-x-2 shrink-0">
+                      <button
+                        onClick={() => handleRerun(rep.audit_id)}
+                        disabled={rerunningId === rep.audit_id}
+                        className="px-3 py-1.5 rounded text-xs font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 shadow-sm flex items-center space-x-1 transition shrink-0 disabled:opacity-50"
+                        title="Re-run this audit with the same target and configuration"
+                      >
+                        <RotateCcw className={`w-3 h-3 ${rerunningId === rep.audit_id ? 'animate-spin' : ''}`} />
+                        <span>{rerunningId === rep.audit_id ? 'Starting...' : 'Re-run'}</span>
+                      </button>
+                      <button
+                        onClick={() => onViewReport(rep.audit_id)}
+                        className="px-3 py-1.5 rounded text-xs font-medium border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 bg-white shadow-sm flex items-center space-x-1 transition shrink-0"
+                      >
+                        <span>View Report</span>
+                        <ArrowRight className="w-3 h-3 text-slate-400" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

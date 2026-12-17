@@ -276,6 +276,7 @@ class AgentController:
                     intent=decision.next_action,
                     target=str(target_val) if target_val else None,
                     method=str(method_val).upper() if method_val else None,
+                    arguments=decision.arguments,
                     status_code=int(status_code_val) if status_code_val is not None else None,
                     latency_ms=float(latency_val) if latency_val is not None else None,
                     hypothesis_id=hypo_id,

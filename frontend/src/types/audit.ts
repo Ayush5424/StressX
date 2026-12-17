@@ -189,10 +189,23 @@ export interface ActionRecord {
   tool: string;
   method?: string;
   target?: string;
+  arguments?: Record<string, any>;
   status_code?: number;
   latency_ms?: number;
   outcome: string;
   summary?: string;
+}
+
+export interface ReplayAttackResponse {
+  audit_id: string;
+  step?: number;
+  tool: string;
+  arguments: Record<string, any>;
+  target?: string;
+  summary: string;
+  status_code?: number;
+  key_insights: string[];
+  raw_data?: Record<string, any>;
 }
 
 export interface ReportSummary {

@@ -31,6 +31,8 @@ class EvidenceStore:
         action_dict["intent"] = redact_sensitive_text(action_dict.get("intent", ""))
         if action_dict.get("target"):
             action_dict["target"] = redact_sensitive_text(action_dict["target"])
+        if action_dict.get("arguments"):
+            action_dict["arguments"] = redact_dict(action_dict["arguments"])
 
         with open(action_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(action_dict) + "\n")
@@ -84,12 +86,18 @@ class EvidenceStore:
         dur_rem = int(dur_secs % 60)
         duration_str = f"{dur_mins}m {dur_rem}s" if dur_mins > 0 else f"{dur_rem}s"
 
+        cfg_meta = session.context_data.get("audit_config_meta") or {}
         report_file = audit_dir / "report.json"
         report_data = {
             "audit_id": session.id,
             "user_id": getattr(session, "user_id", "default"),
             "audit_name": audit_name,
             "target_name": target_name,
+            "target_url": cfg_meta.get("target_url") or getattr(session.target, "base_url", None),
+            "target_path": cfg_meta.get("target_path"),
+            "target_type": cfg_meta.get("target_type") or ("LIVE_URL" if not cfg_meta.get("target_path") else "DIRECTORY"),
+            "selected_steps": cfg_meta.get("selected_steps") or session.max_steps,
+            "max_steps": session.max_steps,
             "target": redact_dict(session.target.model_dump()),
             "status": session.status.value,
             "start_time": session.start_time,

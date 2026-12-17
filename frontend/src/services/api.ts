@@ -6,7 +6,8 @@ import {
   Finding,
   ReportSummary,
   ReportDossier,
-  GlobalStats
+  GlobalStats,
+  ReplayAttackResponse
 } from '../types/audit';
 
 const API_BASE = '';
@@ -110,6 +111,38 @@ export async function stopAudit(auditId: string): Promise<{ status: string; audi
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Failed to stop audit');
+  }
+  return res.json();
+}
+
+export async function rerunAudit(
+  auditId: string,
+  options?: { selected_steps?: number; audit_name?: string }
+): Promise<AuditConfig> {
+  const res = await authFetch(`${API_BASE}/api/audits/${auditId}/rerun`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options || {})
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to re-run audit');
+  }
+  return res.json();
+}
+
+export async function replayAttack(
+  auditId: string,
+  payload: { step?: number; tool?: string; arguments?: Record<string, any> }
+): Promise<ReplayAttackResponse> {
+  const res = await authFetch(`${API_BASE}/api/audits/${auditId}/replay-attack`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to re-run attack');
   }
   return res.json();
 }

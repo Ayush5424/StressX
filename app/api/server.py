@@ -43,6 +43,17 @@ class CreateAuditRequest(BaseModel):
     audit_name: Optional[str] = None
 
 
+class RerunAuditRequest(BaseModel):
+    selected_steps: Optional[int] = None
+    audit_name: Optional[str] = None
+
+
+class ReplayAttackRequest(BaseModel):
+    step: Optional[int] = None
+    tool: Optional[str] = None
+    arguments: Optional[Dict[str, Any]] = None
+
+
 async def get_current_user_id(
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     user_id: Optional[str] = Query(None)
@@ -138,6 +149,55 @@ async def stop_audit(audit_id: str, user_id: str = Depends(get_current_user_id))
         return {"status": "STOPPING", "audit_id": audit_id, "message": "Graceful stop requested."}
     except PermissionError as pe:
         raise HTTPException(status_code=403, detail=str(pe))
+
+
+@api_app.post("/api/audits/{audit_id}/rerun", response_model=AuditConfig)
+async def rerun_audit(
+    audit_id: str,
+    req: Optional[RerunAuditRequest] = None,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Creates and immediately starts a fresh audit with the same configuration as an existing audit."""
+    try:
+        return await AUDIT_MANAGER.rerun_audit(
+            audit_id=audit_id,
+            user_id=user_id,
+            selected_steps=req.selected_steps if req else None,
+            audit_name=req.audit_name if req else None,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Audit not found")
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to re-run audit: {e}")
+
+
+@api_app.post("/api/audits/{audit_id}/replay-attack")
+async def replay_attack(
+    audit_id: str,
+    req: ReplayAttackRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Re-executes a single recorded attack step or custom probe against the audit target."""
+    try:
+        return await AUDIT_MANAGER.replay_attack(
+            audit_id=audit_id,
+            step=req.step,
+            tool=req.tool,
+            arguments=req.arguments,
+            user_id=user_id,
+        )
+    except KeyError as ke:
+        raise HTTPException(status_code=404, detail=str(ke))
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to replay attack: {e}")
 
 
 @api_app.get("/api/audits/{audit_id}", response_model=AuditConfig)

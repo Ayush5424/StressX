@@ -278,6 +278,12 @@ class AuditManager:
                 controller.session.target_name = config.target_name
                 controller.session.context_data["audit_name"] = config.audit_name
                 controller.session.context_data["target_name"] = config.target_name
+                controller.session.context_data["audit_config_meta"] = {
+                    "target_url": config.target_url,
+                    "target_path": config.target_path,
+                    "target_type": config.target_type,
+                    "selected_steps": config.selected_steps,
+                }
                 self.controllers[audit_id] = controller
                 
                 await self._run_audit_loop(audit_id, controller, None)
@@ -392,6 +398,12 @@ class AuditManager:
             controller.session.target_name = config.target_name
             controller.session.context_data["audit_name"] = config.audit_name
             controller.session.context_data["target_name"] = config.target_name
+            controller.session.context_data["audit_config_meta"] = {
+                "target_url": config.target_url,
+                "target_path": config.target_path,
+                "target_type": config.target_type,
+                "selected_steps": config.selected_steps,
+            }
 
             self.controllers[audit_id] = controller
 
@@ -894,22 +906,207 @@ class AuditManager:
             "critical_findings": critical_findings,
             "unique_projects_tested": len(unique_targets)
         }
-        total_reports = len(reports)
-        total_findings = sum(r.get("findings_count", 0) for r in reports)
-        critical_findings = sum(r.get("critical_count", 0) for r in reports)
 
-        active_count = sum(
-            1 for a in self.audits.values() if a.status in (AuditStatus.RUNNING, AuditStatus.STOPPING)
-        )
+    def _load_audit_origin_meta(self, audit_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
+        """Resolves target configuration and ownership metadata from memory or persisted report."""
+        cfg = self.audits.get(audit_id)
+        if cfg:
+            if user_id and cfg.user_id != user_id:
+                raise PermissionError(f"Access denied: Audit '{audit_id}' belongs to another user.")
+            return {
+                "user_id": cfg.user_id,
+                "audit_name": cfg.audit_name,
+                "target_name": cfg.target_name,
+                "target_path": cfg.target_path,
+                "target_url": cfg.target_url,
+                "target_type": cfg.target_type,
+                "selected_steps": cfg.selected_steps or cfg.max_steps,
+                "is_sandboxed": cfg.target_type == "DIRECTORY",
+            }
 
-        unique_targets = set(r.get("target") for r in reports if r.get("target"))
+        rep_dir = self.reports_dir / audit_id
+        rep_file = rep_dir / "report.json"
+        if not rep_file.exists():
+            raise KeyError(f"Audit '{audit_id}' not found")
+
+        with open(rep_file, "r", encoding="utf-8") as f:
+            rep = json.load(f)
+
+        rep_uid = rep.get("user_id")
+        if user_id and rep_uid and rep_uid != user_id:
+            raise PermissionError(f"Access denied: Audit '{audit_id}' belongs to another user.")
+        if user_id and not rep_uid and user_id != "default":
+            raise PermissionError(f"Access denied: Audit '{audit_id}' belongs to another user.")
+
+        target_dict = rep.get("target") or {}
+        return {
+            "user_id": rep_uid or "default",
+            "audit_name": rep.get("audit_name") or "Security Audit",
+            "target_name": rep.get("target_name") or target_dict.get("name") or "Target Application",
+            "target_path": rep.get("target_path"),
+            "target_url": rep.get("target_url") or target_dict.get("base_url"),
+            "target_type": rep.get("target_type") or ("DIRECTORY" if rep.get("target_path") else "LIVE_URL"),
+            "selected_steps": rep.get("selected_steps") or rep.get("max_steps") or rep.get("step_count") or 20,
+            "is_sandboxed": bool(target_dict.get("is_sandboxed")),
+            "target_dict": target_dict,
+        }
+
+    async def rerun_audit(
+        self,
+        audit_id: str,
+        user_id: Optional[str] = None,
+        selected_steps: Optional[int] = None,
+        audit_name: Optional[str] = None,
+    ) -> AuditConfig:
+        """Creates and immediately starts a new audit using the exact configuration of an existing audit."""
+        meta = self._load_audit_origin_meta(audit_id, user_id=user_id)
+        owner_uid = user_id or meta["user_id"] or "default"
+        steps = selected_steps or meta["selected_steps"] or 20
+        final_name = (audit_name or "").strip() or meta["audit_name"]
+
+        target_path = meta.get("target_path")
+        target_url = meta.get("target_url")
+        if target_path and Path(target_path).exists() and meta.get("target_type") == "DIRECTORY":
+            new_cfg = self.create_audit(
+                project_path=target_path,
+                selected_steps=steps,
+                name=meta["target_name"],
+                audit_name=final_name,
+                user_id=owner_uid,
+            )
+        elif target_url:
+            new_cfg = self.create_audit(
+                target_url=target_url,
+                selected_steps=steps,
+                name=meta["target_name"],
+                audit_name=final_name,
+                user_id=owner_uid,
+            )
+        else:
+            raise ValueError(f"Audit '{audit_id}' has no valid target URL or local project path to re-run.")
+
+        await self.start_audit(new_cfg.audit_id, user_id=owner_uid)
+        return new_cfg
+
+    async def replay_attack(
+        self,
+        audit_id: str,
+        step: Optional[int] = None,
+        tool: Optional[str] = None,
+        arguments: Optional[Dict[str, Any]] = None,
+        user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Re-executes a single recorded attack step or custom tool probe against the audit target."""
+        from urllib.parse import urlparse
+        from app.tools.registry import ToolRegistry
+
+        meta = self._load_audit_origin_meta(audit_id, user_id=user_id)
+        ctrl = self.controllers.get(audit_id)
+
+        target_obj: Optional[Target] = None
+        if ctrl and ctrl.session and ctrl.session.target:
+            if ctrl.session.target.is_sandboxed and audit_id not in self.sandboxes:
+                raise ValueError("Target sandbox container has stopped. Use 'Re-run Audit' to launch a fresh sandbox.")
+            target_obj = ctrl.session.target
+        else:
+            if meta.get("is_sandboxed"):
+                raise ValueError("Target sandbox container has stopped. Use 'Re-run Audit' to launch a fresh sandbox.")
+            base_url = meta.get("target_url")
+            if not base_url:
+                raise ValueError(f"No target URL available to replay attack for audit '{audit_id}'.")
+            parsed = urlparse(base_url)
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            hostname = parsed.hostname or "127.0.0.1"
+            target_obj = Target(
+                base_url=base_url.rstrip("/"),
+                allowed_hosts=[hostname, "127.0.0.1", "localhost"],
+                allowed_ports=[port],
+                name=meta.get("target_name") or "Target Application",
+            )
+
+        tool_name = tool
+        tool_args: Dict[str, Any] = dict(arguments or {})
+
+        if not tool_name:
+            if step is None:
+                raise ValueError("Either 'step' or 'tool' must be provided to replay an attack.")
+            action_rec: Optional[Dict[str, Any]] = None
+            actions_file = self.reports_dir / audit_id / "actions.jsonl"
+            if actions_file.exists():
+                with open(actions_file, "r", encoding="utf-8") as af:
+                    for line in af:
+                        if not line.strip():
+                            continue
+                        try:
+                            rec = json.loads(line)
+                            if int(rec.get("step", -1)) == int(step):
+                                action_rec = rec
+                                break
+                        except Exception:
+                            continue
+
+            if not action_rec and ctrl:
+                for att in ctrl.session.attack_attempts:
+                    if att.step == int(step):
+                        action_rec = {
+                            "step": att.step,
+                            "tool": att.tool,
+                            "target": att.target,
+                            "method": (att.request_data or {}).get("method"),
+                            "arguments": att.request_data or {},
+                        }
+                        break
+
+            if not action_rec:
+                raise KeyError(f"Step {step} not found in audit '{audit_id}'.")
+
+            tool_name = str(action_rec.get("tool") or "")
+            if not tool_args:
+                if isinstance(action_rec.get("arguments"), dict) and action_rec["arguments"]:
+                    tool_args = dict(action_rec["arguments"])
+                else:
+                    raw_target = str(action_rec.get("target") or "/")
+                    parsed_t = urlparse(raw_target)
+                    rel_path = parsed_t.path or "/"
+                    if parsed_t.query:
+                        rel_path = f"{rel_path}?{parsed_t.query}"
+                    method_val = str(action_rec.get("method") or "GET").upper()
+                    if tool_name in ("audit_access_control", "audit_jwt_session", "scan_sensitive_data", "test_input_boundaries"):
+                        tool_args = {"endpoint": rel_path, "method": method_val}
+                    elif tool_name == "audit_frontend_assets":
+                        tool_args = {"path": rel_path or "/"}
+                    elif tool_name == "discover_http_surface":
+                        tool_args = {"scan_depth": "standard"}
+                    elif tool_name == "probe_ssrf":
+                        tool_args = {"endpoint": rel_path, "parameter_name": "url", "method": method_val}
+                    else:
+                        tool_args = {"method": method_val, "path": rel_path}
+
+        if tool_name in ("record_evidence", "finish_audit"):
+            raise ValueError(f"Tool '{tool_name}' is a bookkeeping step, not an active attack probe.")
+
+        replay_session = AuditSession(target=target_obj, max_steps=1)
+        replay_session.step_count = 1
+        if ctrl and ctrl.session:
+            if ctrl.session.context_data.get("active_token"):
+                replay_session.context_data["active_token"] = ctrl.session.context_data["active_token"]
+                replay_session.context_data["active_user"] = ctrl.session.context_data.get("active_user", "user")
+            if ctrl.session.context_data.get("discovered_endpoints"):
+                replay_session.context_data["discovered_endpoints"] = list(ctrl.session.context_data["discovered_endpoints"])
+
+        registry = ToolRegistry()
+        obs = await registry.execute_tool(tool_name=tool_name, session=replay_session, arguments=tool_args)
 
         return {
-            "active_audits": active_count,
-            "total_audits": total_reports,
-            "total_findings": total_findings,
-            "critical_findings": critical_findings,
-            "unique_projects_tested": len(unique_targets)
+            "audit_id": audit_id,
+            "step": step,
+            "tool": tool_name,
+            "arguments": tool_args,
+            "target": obs.target,
+            "summary": obs.summary,
+            "status_code": (obs.raw_data or {}).get("status_code"),
+            "key_insights": obs.key_insights,
+            "raw_data": obs.raw_data,
         }
 
 

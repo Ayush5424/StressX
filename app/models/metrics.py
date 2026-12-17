@@ -16,6 +16,7 @@ class ActionRecord(BaseModel):
     intent: str
     target: Optional[str] = None
     method: Optional[str] = None
+    arguments: Optional[dict[str, Any]] = None
     status_code: Optional[int] = None
     latency_ms: Optional[float] = None
     hypothesis_id: Optional[str] = None

@@ -6,6 +6,7 @@ import { ActiveAuditView } from './components/ActiveAuditView';
 import { ReportsView } from './components/ReportsView';
 import { EvidenceModal } from './components/EvidenceModal';
 import { AuditConfig, Finding } from './types/audit';
+import { rerunAudit } from './services/api';
 
 export const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'new-audit' | 'active-audit' | 'reports'>('dashboard');
@@ -15,6 +16,12 @@ export const App: React.FC = () => {
 
   const handleAuditStarted = (config: AuditConfig) => {
     setActiveAuditId(config.audit_id);
+    setCurrentView('active-audit');
+  };
+
+  const handleRerunAudit = async (auditId: string) => {
+    const newConfig = await rerunAudit(auditId);
+    setActiveAuditId(newConfig.audit_id);
     setCurrentView('active-audit');
   };
 
@@ -39,6 +46,7 @@ export const App: React.FC = () => {
           <DashboardView
             onStartNewAudit={() => setCurrentView('new-audit')}
             onViewReport={handleViewReport}
+            onRerunAudit={handleRerunAudit}
           />
         )}
 
@@ -54,6 +62,7 @@ export const App: React.FC = () => {
             <ActiveAuditView
               auditId={activeAuditId}
               onOpenEvidence={(finding) => setSelectedFinding(finding)}
+              onRerunAudit={handleRerunAudit}
             />
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center space-y-4">
@@ -75,6 +84,7 @@ export const App: React.FC = () => {
           <ReportsView
             initialAuditId={viewReportId}
             onOpenEvidence={(finding) => setSelectedFinding(finding)}
+            onRerunAudit={handleRerunAudit}
           />
         )}
       </main>
