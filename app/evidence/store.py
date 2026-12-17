@@ -5,6 +5,7 @@ from typing import Optional, Any
 from app.models.session import AuditSession
 from app.models.metrics import ActionRecord, AuditMetrics, AggregateMetrics
 from app.evidence.redact import redact_sensitive_text, redact_dict
+from app.security import safe_resolve_under
 
 
 class EvidenceStore:
@@ -15,8 +16,8 @@ class EvidenceStore:
         self.export_dir.mkdir(parents=True, exist_ok=True)
 
     def get_audit_dir(self, audit_id: str) -> Path:
-        """Returns and creates the dedicated directory for an individual audit."""
-        audit_dir = self.export_dir / audit_id
+        """Returns and creates the dedicated directory for an individual audit safely."""
+        audit_dir = safe_resolve_under(self.export_dir, audit_id, label="audit_id")
         audit_dir.mkdir(parents=True, exist_ok=True)
         return audit_dir
 

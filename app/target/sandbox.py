@@ -10,6 +10,7 @@ import httpx
 from app.models.target import Target
 from app.target.detector import ProjectInfo, ProjectType, ProjectDetectionError
 from app.target.runner import find_free_port
+from app.security import copytree_safe, validate_safe_entrypoint
 
 logger = logging.getLogger("stressx.target.sandbox")
 
@@ -117,6 +118,9 @@ class DockerProjectSandbox:
                 ports={f"{self.container_port}/tcp": ("127.0.0.1", self.host_port)},
                 nano_cpus=int(self.cpu_limit * 1e9),
                 mem_limit=f"{self.memory_limit_mb}m",
+                pids_limit=256,
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
                 network=self.network_name,
                 restart_policy={"Name": "no"}
             )
@@ -141,19 +145,12 @@ class DockerProjectSandbox:
         return self.target
 
     def _prepare_build_context(self) -> None:
-        """Copies project files and ensures an appropriate Dockerfile exists."""
+        """Copies project files safely without escaping symlinks and ensures Dockerfile exists."""
         src_path = Path(self.project_info.project_path)
         dest_path = self.temp_build_dir
 
-        # Copy files excluding giant or unnecessary folders
-        def ignore_patterns(folder, contents):
-            ignored = set()
-            for c in contents:
-                if c in (".git", "node_modules", "target", "build", ".gradle", "__pycache__", ".venv", "venv", ".idea"):
-                    ignored.add(c)
-            return ignored
-
-        shutil.copytree(src_path, dest_path, ignore=ignore_patterns, dirs_exist_ok=True)
+        ignore_set = {".git", "node_modules", "target", "build", ".gradle", "__pycache__", ".venv", "venv", ".idea"}
+        copytree_safe(src_path, dest_path, ignore_set)
 
         # Generate Dockerfile in build root if not present
         dockerfile_path = self.temp_build_dir / "Dockerfile"
@@ -191,7 +188,7 @@ EXPOSE {port}
 CMD ["java", "-jar", "/app/app.jar"]
 """
         elif ptype == ProjectType.NODE_JS:
-            entry = self.project_info.entrypoint_hint or "index.js"
+            entry = validate_safe_entrypoint(self.project_info.entrypoint_hint, default="index.js")
             return f"""FROM node:20-alpine
 WORKDIR /app
 COPY package*.json ./
@@ -201,7 +198,7 @@ EXPOSE {port}
 CMD ["npm", "start"]
 """
         elif ptype == ProjectType.PYTHON:
-            entry = self.project_info.entrypoint_hint or "app.py"
+            entry = validate_safe_entrypoint(self.project_info.entrypoint_hint, default="app.py")
             return f"""FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt* ./

@@ -6,9 +6,10 @@ _JWT_PATTERN = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-
 _BEARER_PATTERN = re.compile(r"Bearer\s+([A-Za-z0-9_\-\.]{8,})", re.IGNORECASE)
 _DB_URL_PATTERN = re.compile(r"(postgres(?:ql)?|mysql|mongodb|redis)://([^:]+):([^@]+)@", re.IGNORECASE)
 _AWS_KEY_PATTERN = re.compile(r"(AKIA[A-Z0-9]{16})")
+_PROVIDER_TOKEN_PATTERN = re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 _PRIVATE_KEY_PATTERN = re.compile(r"-----BEGIN [A-Z ]+ PRIVATE KEY-----.*?-----END [A-Z ]+ PRIVATE KEY-----", re.DOTALL)
 _JSON_CREDENTIAL_PATTERN = re.compile(
-    r'("(?:password|secret|token|access_token|key|api_key|apiKey)"\s*:\s*")([^"]+)(")',
+    r'("(?:password|secret|token|access_token|key|api_key|apiKey|x-api-key)"\s*:\s*")([^"]+)(")',
     re.IGNORECASE
 )
 _URL_PARAM_CREDENTIAL_PATTERN = re.compile(
@@ -34,8 +35,9 @@ def redact_sensitive_text(text: str) -> str:
     # 4. Bearer tokens
     text = _BEARER_PATTERN.sub("Bearer [REDACTED_TOKEN]", text)
 
-    # 5. AWS Access Keys
+    # 5. AWS Access Keys & provider API tokens
     text = _AWS_KEY_PATTERN.sub("AKIA****************", text)
+    text = _PROVIDER_TOKEN_PATTERN.sub("[REDACTED_API_KEY]", text)
 
     # 6. JSON credential fields
     text = _JSON_CREDENTIAL_PATTERN.sub(r'\1[REDACTED]\3', text)
@@ -50,7 +52,8 @@ def redact_dict(data: Any) -> Any:
     """Recursively redacts dictionary keys containing passwords, tokens, or credentials."""
     sensitive_keys = {
         "password", "secret", "token", "access_token", "jwt_secret",
-        "api_key", "apikey", "private_key", "secret_key", "authorization",
+        "api_key", "apikey", "x-api-key", "private_key", "secret_key",
+        "authorization", "cookie", "set-cookie", "session_secret",
         "confidential_data", "secret_notes", "secret_data"
     }
 

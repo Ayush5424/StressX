@@ -177,7 +177,7 @@ class AuditFrontendAssetsTool(BaseTool):
         causal_chain: list[str] = []
         scanned_assets: dict[str, Any] = {}
 
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, verify=False) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False, verify=False) as client:
             # 1. Fetch frontend HTML root
             try:
                 html_resp = await client.get(resolved_url)

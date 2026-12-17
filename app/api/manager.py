@@ -19,6 +19,16 @@ from app.target.runner import TargetRunner
 from app.agent.controller import AgentController
 from app.api.events import EVENT_MANAGER, AuditEventType
 from app.evidence.store import EvidenceStore
+from app.evidence.redact import redact_dict
+from app.security import (
+    is_loopback_host,
+    safe_resolve_under,
+    should_verify_target_tls,
+    validate_project_path,
+    validate_safe_identifier,
+    validate_target_url,
+    validate_user_id,
+)
 
 logger = logging.getLogger("stressx.api.manager")
 
@@ -40,9 +50,7 @@ class AuditManager:
 
     def analyze_project(self, project_path: str) -> Dict[str, Any]:
         """Analyzes target directory structure, detects architecture, and calculates deterministic complexity."""
-        target_p = Path(project_path).resolve()
-        if not target_p.exists():
-            raise FileNotFoundError(f"Target project path does not exist: {project_path}")
+        target_p = validate_project_path(project_path)
 
         project_info: ProjectInfo = self.detector.detect(str(target_p))
         complexity: TargetComplexity = self.analyzer.analyze(str(target_p), project_info)
@@ -75,18 +83,18 @@ class AuditManager:
         user_id: str = "default"
     ) -> AuditConfig:
         """Inspects target or accepts running URL, registering a new audit session with explicit audit_name."""
+        user_id = validate_user_id(user_id)
         audit_id = f"audit_{uuid.uuid4().hex[:8]}"
-        
+
         # If auditing a live running URL directly:
         if target_url and target_url.strip():
-            url = target_url.strip().rstrip("/")
+            url = validate_target_url(target_url, resolve_dns=True)
             from urllib.parse import urlparse
             parsed = urlparse(url)
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            proj_name = name or f"Live Target ({parsed.netloc})"
-            user_audit_name = (audit_name or "").strip() or f"{proj_name} Security Audit"
-            effective_steps = selected_steps or 20
-            
+            proj_name = (name or f"Live Target ({parsed.netloc})")[:120]
+            user_audit_name = ((audit_name or "").strip() or f"{proj_name} Security Audit")[:120]
+            effective_steps = max(5, min(int(selected_steps or 20), 50))
+
             complexity = TargetComplexity(
                 level=ComplexityLevel.MEDIUM,
                 score=50,
@@ -115,20 +123,16 @@ class AuditManager:
         if not project_path:
             raise ValueError("Either project_path or target_url must be provided.")
 
-        target_p = Path(project_path)
-        if not target_p.exists():
-            raise FileNotFoundError(f"Target project path does not exist: {project_path}")
+        target_p = validate_project_path(project_path)
 
         analysis = self.analyze_project(str(target_p))
         comp_dict = analysis["complexity"]
         complexity = TargetComplexity(**comp_dict)
 
-        project_target_name = analysis["project"]["name"] or target_p.name
-        user_audit_name = (audit_name or "").strip() or (name or "").strip() or f"{project_target_name} Security Audit"
+        project_target_name = (analysis["project"]["name"] or target_p.name)[:120]
+        user_audit_name = ((audit_name or "").strip() or (name or "").strip() or f"{project_target_name} Security Audit")[:120]
 
-        effective_steps = selected_steps or complexity.recommended_steps
-        if effective_steps < 5:
-            effective_steps = 5
+        effective_steps = max(5, min(int(selected_steps or complexity.recommended_steps), 50))
 
         config = AuditConfig(
             audit_id=audit_id,
@@ -208,31 +212,35 @@ class AuditManager:
             if config.target_url:
                 from urllib.parse import urlparse
                 import httpx
-                parsed = urlparse(config.target_url)
+                validated_url = validate_target_url(config.target_url, resolve_dns=True)
+                parsed = urlparse(validated_url)
                 port = parsed.port or (443 if parsed.scheme == "https" else 80)
-                hostname = parsed.hostname or "127.0.0.1"
+                hostname = (parsed.hostname or "127.0.0.1").lower()
 
-                # Pre-flight reachability probe
+                # Pre-flight reachability probe (no redirects to prevent SSRF bounce; TLS verified by default)
                 reachable = False
                 probe_err_msg = ""
                 try:
-                    async with httpx.AsyncClient(timeout=8.0, verify=False) as probe_client:
-                        await probe_client.get(config.target_url)
+                    async with httpx.AsyncClient(
+                        timeout=8.0,
+                        verify=should_verify_target_tls(),
+                        follow_redirects=False,
+                    ) as probe_client:
+                        await probe_client.get(validated_url)
                         reachable = True
                 except Exception as e:
                     probe_err_msg = str(e)
                     reachable = False
 
                 if not reachable:
-                    is_loopback = hostname in ("127.0.0.1", "localhost", "0.0.0.0", "::1")
-                    if is_loopback:
+                    if is_loopback_host(hostname):
                         fail_summary = (
-                            f"Target unreachable: Could not connect to {config.target_url} ({probe_err_msg}). "
-                            "StressX is running on a cloud server (Render) and cannot connect directly to your local computer's localhost. "
+                            f"Target unreachable: Could not connect to {validated_url} ({probe_err_msg}). "
+                            "StressX is running on a cloud server and cannot connect directly to your local computer's localhost. "
                             "To audit a local app, expose your local port with a tunnel (e.g. 'npx ngrok http 8080') or provide a publicly accessible URL."
                         )
                     else:
-                        fail_summary = f"Target unreachable: Could not connect to {config.target_url} ({probe_err_msg}). Please verify the server is running and accessible."
+                        fail_summary = f"Target unreachable: Could not connect to {validated_url} ({probe_err_msg}). Please verify the server is running and accessible."
 
                     config.status = AuditStatus.FAILED
                     await EVENT_MANAGER.emit(
@@ -244,9 +252,12 @@ class AuditManager:
                     logger.warning(f"Aborting audit {audit_id}: {fail_summary}")
                     return
 
+                allowed_hosts = [hostname]
+                if is_loopback_host(hostname):
+                    allowed_hosts.extend(["127.0.0.1", "localhost"])
                 target = Target(
-                    base_url=config.target_url,
-                    allowed_hosts=[hostname, "127.0.0.1", "localhost"],
+                    base_url=validated_url,
+                    allowed_hosts=allowed_hosts,
                     allowed_ports=[port],
                     name=config.project_name
                 )
@@ -521,6 +532,7 @@ class AuditManager:
         return False
 
     def get_audit(self, audit_id: str, user_id: Optional[str] = None) -> Optional[AuditConfig]:
+        validate_safe_identifier(audit_id, label="audit_id")
         config = self.audits.get(audit_id)
         if not config:
             return None
@@ -620,6 +632,7 @@ class AuditManager:
 
     def get_findings(self, audit_id: str, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Returns confirmed findings with full empirical evidence items and reproduction steps."""
+        validate_safe_identifier(audit_id, label="audit_id")
         if audit_id in self.audits:
             cfg = self.audits[audit_id]
             if user_id and cfg.user_id != user_id:
@@ -628,7 +641,7 @@ class AuditManager:
             if controller:
                 return [f.model_dump() for f in controller.session.findings]
 
-        rep_dir = self.reports_dir / audit_id
+        rep_dir = safe_resolve_under(self.reports_dir, audit_id, label="audit_id")
         rep_file = rep_dir / "report.json"
         find_file = rep_dir / "findings.json"
 
@@ -788,7 +801,7 @@ class AuditManager:
 
     def get_report_details(self, audit_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
         """Loads complete dossier for an audit report including markdown, metrics, findings, actions, and evidence."""
-        rep_dir = self.reports_dir / audit_id
+        rep_dir = safe_resolve_under(self.reports_dir, audit_id, label="audit_id")
         if not rep_dir.exists():
             cfg = self.audits.get(audit_id)
             if not cfg:
@@ -909,6 +922,7 @@ class AuditManager:
 
     def _load_audit_origin_meta(self, audit_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
         """Resolves target configuration and ownership metadata from memory or persisted report."""
+        validate_safe_identifier(audit_id, label="audit_id")
         cfg = self.audits.get(audit_id)
         if cfg:
             if user_id and cfg.user_id != user_id:
@@ -924,7 +938,7 @@ class AuditManager:
                 "is_sandboxed": cfg.target_type == "DIRECTORY",
             }
 
-        rep_dir = self.reports_dir / audit_id
+        rep_dir = safe_resolve_under(self.reports_dir, audit_id, label="audit_id")
         rep_file = rep_dir / "report.json"
         if not rep_file.exists():
             raise KeyError(f"Audit '{audit_id}' not found")
@@ -1014,12 +1028,16 @@ class AuditManager:
             base_url = meta.get("target_url")
             if not base_url:
                 raise ValueError(f"No target URL available to replay attack for audit '{audit_id}'.")
-            parsed = urlparse(base_url)
+            validated_url = validate_target_url(base_url, resolve_dns=True)
+            parsed = urlparse(validated_url)
             port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            hostname = parsed.hostname or "127.0.0.1"
+            hostname = (parsed.hostname or "127.0.0.1").lower()
+            allowed_hosts = [hostname]
+            if is_loopback_host(hostname):
+                allowed_hosts.extend(["127.0.0.1", "localhost"])
             target_obj = Target(
-                base_url=base_url.rstrip("/"),
-                allowed_hosts=[hostname, "127.0.0.1", "localhost"],
+                base_url=validated_url,
+                allowed_hosts=allowed_hosts,
                 allowed_ports=[port],
                 name=meta.get("target_name") or "Target Application",
             )
@@ -1031,7 +1049,7 @@ class AuditManager:
             if step is None:
                 raise ValueError("Either 'step' or 'tool' must be provided to replay an attack.")
             action_rec: Optional[Dict[str, Any]] = None
-            actions_file = self.reports_dir / audit_id / "actions.jsonl"
+            actions_file = safe_resolve_under(self.reports_dir, audit_id, label="audit_id") / "actions.jsonl"
             if actions_file.exists():
                 with open(actions_file, "r", encoding="utf-8") as af:
                     for line in af:
@@ -1085,6 +1103,10 @@ class AuditManager:
         if tool_name in ("record_evidence", "finish_audit"):
             raise ValueError(f"Tool '{tool_name}' is a bookkeeping step, not an active attack probe.")
 
+        registry = ToolRegistry()
+        if not registry.get_tool(tool_name):
+            raise ValueError(f"Unsupported replay tool '{tool_name}'.")
+
         replay_session = AuditSession(target=target_obj, max_steps=1)
         replay_session.step_count = 1
         if ctrl and ctrl.session:
@@ -1094,19 +1116,18 @@ class AuditManager:
             if ctrl.session.context_data.get("discovered_endpoints"):
                 replay_session.context_data["discovered_endpoints"] = list(ctrl.session.context_data["discovered_endpoints"])
 
-        registry = ToolRegistry()
         obs = await registry.execute_tool(tool_name=tool_name, session=replay_session, arguments=tool_args)
 
         return {
             "audit_id": audit_id,
             "step": step,
             "tool": tool_name,
-            "arguments": tool_args,
+            "arguments": redact_dict(tool_args),
             "target": obs.target,
             "summary": obs.summary,
             "status_code": (obs.raw_data or {}).get("status_code"),
             "key_insights": obs.key_insights,
-            "raw_data": obs.raw_data,
+            "raw_data": redact_dict(obs.raw_data),
         }
 
 

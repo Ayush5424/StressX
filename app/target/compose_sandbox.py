@@ -13,6 +13,7 @@ import yaml
 from app.models.target import Target
 from app.target.detector import ProjectInfo, ProjectType, ProjectDetectionError
 from app.target.runner import find_free_port
+from app.security import copytree_safe
 
 logger = logging.getLogger("stressx.target.compose_sandbox")
 
@@ -163,17 +164,10 @@ class ComposeProjectSandbox:
         return self.target
 
     def _prepare_scratch_workspace(self) -> None:
-        """Deep copies user project files to scratch directory excluding heavy/sensitive folders."""
+        """Deep copies user project files to scratch directory safely without escaping symlinks."""
         src_path = Path(self.project_info.project_path)
-
-        def ignore_patterns(folder, contents):
-            ignored = set()
-            for c in contents:
-                if c in (".git", "node_modules", "target", "build", ".gradle", "__pycache__", ".venv", "venv", ".pytest_cache"):
-                    ignored.add(c)
-            return ignored
-
-        shutil.copytree(src_path, self.temp_dir, ignore=ignore_patterns, dirs_exist_ok=True)
+        ignore_set = {".git", "node_modules", "target", "build", ".gradle", "__pycache__", ".venv", "venv", ".pytest_cache"}
+        copytree_safe(src_path, self.temp_dir, ignore_set)
         self.scratch_compose_file = self.temp_dir / self.project_info.compose_file
 
     def _sanitize_and_write_compose_file(self) -> None:
@@ -210,8 +204,27 @@ class ComposeProjectSandbox:
             if not isinstance(sspec, dict):
                 continue
 
-            # Attach dedicated network
+            # Attach dedicated network & strip container-escape privileges
             sspec["networks"] = [custom_net_key]
+            for dangerous_key in (
+                "privileged",
+                "cap_add",
+                "devices",
+                "pid",
+                "ipc",
+                "userns_mode",
+                "network_mode",
+                "extra_hosts",
+                "sysctls",
+            ):
+                if dangerous_key in sspec:
+                    sspec.pop(dangerous_key, None)
+                    logger.warning(f"Stripped dangerous compose option '{dangerous_key}' from service '{sname}'")
+
+            sec_opts = list(sspec.get("security_opt") or [])
+            if "no-new-privileges:true" not in sec_opts:
+                sec_opts.append("no-new-privileges:true")
+            sspec["security_opt"] = sec_opts
 
             # Enforce CPU & Memory limits
             if "deploy" not in sspec:
@@ -224,14 +237,26 @@ class ComposeProjectSandbox:
                     "memory": f"{self.memory_limit_mb}m"
                 }
 
-            # Sanitize host volume mounts: strip sensitive/dangerous host mounts (e.g. docker.sock)
+            # Sanitize volumes: strip host bind mounts & docker.sock (allow only named volumes)
             if "volumes" in sspec and isinstance(sspec["volumes"], list):
                 sanitized_vols = []
                 for v in sspec["volumes"]:
+                    if isinstance(v, dict):
+                        if str(v.get("type", "")).lower() == "bind" or "docker.sock" in str(v.get("source", "")):
+                            logger.warning(f"Stripped host bind volume from service '{sname}': {v}")
+                            continue
+                        sanitized_vols.append(v)
+                        continue
                     v_str = str(v)
-                    # Disallow host docker daemon socket mounting
-                    if "docker.sock" in v_str:
-                        logger.warning(f"Stripped dangerous host volume mount from service '{sname}': {v_str}")
+                    src_part = v_str.split(":", 1)[0].strip() if ":" in v_str else ""
+                    if (
+                        "docker.sock" in v_str
+                        or src_part.startswith("/")
+                        or src_part.startswith(".")
+                        or src_part.startswith("~")
+                        or "\\" in src_part
+                    ):
+                        logger.warning(f"Stripped dangerous host bind volume from service '{sname}': {v_str}")
                         continue
                     sanitized_vols.append(v)
                 sspec["volumes"] = sanitized_vols
