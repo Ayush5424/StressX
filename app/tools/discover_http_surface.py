@@ -142,6 +142,7 @@ class DiscoverHttpSurfaceTool(BaseTool):
                             discovered_params.append(p_name)
                 
                 # Extract JSON body schema properties if present
+                body_props: list[str] = []
                 req_body = op.get("requestBody", {})
                 if isinstance(req_body, dict):
                     content = req_body.get("content", {})
@@ -151,6 +152,8 @@ class DiscoverHttpSurfaceTool(BaseTool):
                             props = schema.get("properties", {})
                             if isinstance(props, dict):
                                 for prop_name in props.keys():
+                                    if prop_name not in body_props:
+                                        body_props.append(prop_name)
                                     if prop_name not in discovered_params:
                                         discovered_params.append(prop_name)
 
@@ -160,7 +163,8 @@ class DiscoverHttpSurfaceTool(BaseTool):
                     "source": "openapi",
                     "status_code": 200,
                     "summary": op.get("summary", ""),
-                    "parameters": param_names
+                    "parameters": param_names,
+                    "body_properties": body_props,
                 }
                 routes.append(route_info)
 
@@ -325,11 +329,30 @@ class DiscoverHttpSurfaceTool(BaseTool):
                 except Exception:
                     continue
 
-        # Update session context
-        endpoint_paths = [r["path"] for r in discovered_routes]
-        endpoint_methods = {r["path"]: r.get("method", "GET") for r in discovered_routes}
+        # Update session context (preserving multi-method and per-endpoint parameter metadata)
+        endpoint_paths: list[str] = []
+        endpoint_methods: dict[str, str] = {}
+        endpoint_methods_all: dict[str, list[str]] = {}
+        endpoint_params: dict[str, list[str]] = {}
+        for r in discovered_routes:
+            p = r["path"]
+            m = str(r.get("method", "GET")).upper()
+            if p not in endpoint_paths:
+                endpoint_paths.append(p)
+            if p not in endpoint_methods:
+                endpoint_methods[p] = m
+            endpoint_methods_all.setdefault(p, [])
+            if m not in endpoint_methods_all[p]:
+                endpoint_methods_all[p].append(m)
+            ep_p = endpoint_params.setdefault(p, [])
+            for pname in list(r.get("parameters") or []) + list(r.get("body_properties") or []):
+                if pname not in ep_p:
+                    ep_p.append(pname)
+
         session.context_data["discovered_endpoints"] = endpoint_paths
         session.context_data["endpoint_methods"] = endpoint_methods
+        session.context_data["endpoint_methods_all"] = endpoint_methods_all
+        session.context_data["endpoint_params"] = endpoint_params
         session.context_data["interesting_parameters"] = all_params
         session.context_data["discovered_routes_detailed"] = discovered_routes
         

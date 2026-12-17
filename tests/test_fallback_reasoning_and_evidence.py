@@ -303,3 +303,187 @@ None active.
     assert d2.tool == "scan_sensitive_data"
     assert d2.arguments.get("endpoint") == "/api/orders"
     assert d2.arguments.get("probe_debug_paths") is True
+
+
+def test_reasoning_learns_required_fields_from_422_and_chains_baseline_body():
+    """Verifies engine extracts required body fields from HTTP 422 and passes them to test_input_boundaries."""
+    session = AuditSession(target=Target(base_url="http://127.0.0.1:8088"), max_steps=20)
+    session.context_data["discovered_endpoints"] = ["/api/orders"]
+    session.context_data["endpoint_methods"] = {"/api/orders": "POST"}
+    session.context_data["endpoint_methods_all"] = {"/api/orders": ["POST"]}
+
+    # Simulate recon probe returning 422 validation error revealing 'quantity'
+    session.add_observation(Observation(
+        step=2,
+        tool="send_http_request",
+        target="http://127.0.0.1:8088/api/orders",
+        summary="HTTP POST /api/orders -> Status 422",
+        raw_data={
+            "status_code": 422,
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps({"detail": [{"loc": ["body", "quantity"], "msg": "Field required"}]}),
+            "request": {"method": "POST", "url": "http://127.0.0.1:8088/api/orders"},
+        },
+    ))
+
+    engine = AutonomousSecurityReasoningEngine()
+    executed = {}
+    # Step through until test_input_boundaries is selected
+    chosen = None
+    for step_i in range(3, 12):
+        session.step_count = step_i
+        dec = engine.decide_from_session(session, executed_actions=executed)
+        if dec.tool == "test_input_boundaries":
+            chosen = dec
+            break
+        fp = engine._fingerprint(dec.tool, dec.arguments)
+        executed[fp] = "ok"
+        session.add_observation(Observation(
+            step=step_i,
+            tool=dec.tool,
+            target=dec.arguments.get("endpoint") or dec.arguments.get("path") or "/",
+            summary=f"Executed {dec.tool}",
+            raw_data={"status_code": 200, "findings_suggested": [], "paths_scanned": {"/.env": {}}},
+        ))
+
+    assert chosen is not None
+    assert chosen.arguments.get("endpoint") == "/api/orders"
+    assert chosen.arguments.get("parameter_name") == "quantity"
+    assert "quantity" in (chosen.arguments.get("baseline_body") or "")
+    assert "quantity" in chosen.reasoning_summary
+
+
+def test_reasoning_extracts_live_resource_id_for_idor_probe():
+    """Verifies engine extracts live entity ID from JSON response and passes it to audit_access_control."""
+    session = AuditSession(target=Target(base_url="http://127.0.0.1:8088"), max_steps=20)
+    session.context_data["discovered_endpoints"] = ["/api/orders/{id}"]
+    session.context_data["endpoint_methods"] = {"/api/orders/{id}": "GET"}
+    session.add_observation(Observation(
+        step=2,
+        tool="send_http_request",
+        target="http://127.0.0.1:8088/api/orders",
+        summary="HTTP GET /api/orders -> Status 200",
+        raw_data={
+            "status_code": 200,
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps([{"id": 42, "total": 199.0}]),
+            "request": {"method": "GET", "url": "http://127.0.0.1:8088/api/orders"},
+        },
+    ))
+
+    engine = AutonomousSecurityReasoningEngine()
+    executed = {}
+    chosen = None
+    for step_i in range(3, 10):
+        session.step_count = step_i
+        dec = engine.decide_from_session(session, executed_actions=executed)
+        if dec.tool == "audit_access_control":
+            chosen = dec
+            break
+        executed[engine._fingerprint(dec.tool, dec.arguments)] = "ok"
+        session.add_observation(Observation(
+            step=step_i,
+            tool=dec.tool,
+            target=dec.arguments.get("endpoint") or dec.arguments.get("path") or "/",
+            summary=f"Executed {dec.tool}",
+            raw_data={"status_code": 200, "findings_suggested": [], "paths_scanned": {"/.env": {}}},
+        ))
+
+    assert chosen is not None
+    assert chosen.arguments.get("endpoint") == "/api/orders/{id}"
+    assert chosen.arguments.get("resource_id") == "42"
+
+
+@pytest.mark.asyncio
+async def test_reasoning_detects_xss_path_traversal_and_open_redirect():
+    """Verifies engine + RecordEvidenceTool confirm Reflected XSS, Path Traversal, and Open Redirect."""
+    # 1. Reflected XSS
+    s_xss = AuditSession(target=Target(base_url="http://127.0.0.1:8088"), max_steps=10)
+    s_xss.context_data["discovered_endpoints"] = ["/search"]
+    s_xss.add_observation(Observation(
+        step=2,
+        tool="send_http_request",
+        target="http://127.0.0.1:8088/search?q=<stressx-xss-probe>",
+        summary="HTTP GET /search?q=<stressx-xss-probe> -> Status 200",
+        raw_data={
+            "status_code": 200,
+            "headers": {"content-type": "text/html"},
+            "body": "<html>Results for <stressx-xss-probe></html>",
+            "request": {"method": "GET", "url": "http://127.0.0.1:8088/search?q=<stressx-xss-probe>"},
+        },
+    ))
+    engine = AutonomousSecurityReasoningEngine()
+    dec_xss = engine.decide_from_session(s_xss)
+    assert dec_xss.tool == "record_evidence"
+    assert dec_xss.arguments["category"] == "INPUT_VALIDATION"
+    res_xss = await RecordEvidenceTool().execute(s_xss, **dec_xss.arguments)
+    assert "Confirmed and recorded finding" in res_xss.summary
+
+    # 2. Path Traversal
+    s_trav = AuditSession(target=Target(base_url="http://127.0.0.1:8088"), max_steps=10)
+    s_trav.context_data["discovered_endpoints"] = ["/download"]
+    s_trav.add_observation(Observation(
+        step=2,
+        tool="send_http_request",
+        target="http://127.0.0.1:8088/download?file=../../../etc/passwd",
+        summary="HTTP GET /download -> Status 200",
+        raw_data={
+            "status_code": 200,
+            "headers": {"content-type": "text/plain"},
+            "body": "root:x:0:0:root:/root:/bin/bash\n",
+            "request": {"method": "GET", "url": "http://127.0.0.1:8088/download?file=../../../etc/passwd"},
+        },
+    ))
+    dec_trav = engine.decide_from_session(s_trav)
+    assert dec_trav.tool == "record_evidence"
+    assert dec_trav.arguments["category"] == "PATH_TRAVERSAL"
+    res_trav = await RecordEvidenceTool().execute(s_trav, **dec_trav.arguments)
+    assert "Confirmed and recorded finding" in res_trav.summary
+
+    # 3. Open Redirect
+    s_redir = AuditSession(target=Target(base_url="http://127.0.0.1:8088"), max_steps=10)
+    s_redir.context_data["discovered_endpoints"] = ["/redirect"]
+    s_redir.add_observation(Observation(
+        step=2,
+        tool="send_http_request",
+        target="http://127.0.0.1:8088/redirect?next=https://evil.stressx.invalid",
+        summary="HTTP GET /redirect -> Status 302",
+        raw_data={
+            "status_code": 302,
+            "headers": {"location": "https://evil.stressx.invalid"},
+            "body": "",
+            "request": {"method": "GET", "url": "http://127.0.0.1:8088/redirect?next=https://evil.stressx.invalid"},
+        },
+    ))
+    dec_redir = engine.decide_from_session(s_redir)
+    assert dec_redir.tool == "record_evidence"
+    assert "Open Redirect" in dec_redir.arguments["title"]
+    res_redir = await RecordEvidenceTool().execute(s_redir, **dec_redir.arguments)
+    assert "Confirmed and recorded finding" in res_redir.summary
+
+
+def test_openapi_per_endpoint_body_properties_extracted():
+    """Verifies DiscoverHttpSurfaceTool.parse_openapi_spec retains requestBody properties per route."""
+    from app.tools.discover_http_surface import DiscoverHttpSurfaceTool
+    spec = {
+        "paths": {
+            "/api/orders": {
+                "get": {"parameters": [{"name": "status", "in": "query"}]},
+                "post": {
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {"properties": {"amount": {"type": "number"}, "currency": {"type": "string"}}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+    routes, params = DiscoverHttpSurfaceTool.parse_openapi_spec(spec)
+    assert len(routes) == 2
+    post_route = next(r for r in routes if r["method"] == "POST")
+    assert "amount" in post_route["body_properties"]
+    assert "currency" in post_route["body_properties"]
+    assert "status" in params and "amount" in params

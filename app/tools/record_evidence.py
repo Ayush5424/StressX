@@ -378,21 +378,35 @@ class RecordEvidenceTool(BaseTool):
         elif ev_status_code in (401, 403) and category in (FindingCategory.AUTHENTICATION, FindingCategory.AUTHORIZATION):
             is_empirically_proven = False
             verification_critique = f"Endpoint returned HTTP {ev_status_code} (Access Denied). Enforcement of access boundary is not an exploit."
-        elif category in (FindingCategory.UNSAFE_INPUT_HANDLING, FindingCategory.INJECTION, FindingCategory.SQL_INJECTION, FindingCategory.COMMAND_INJECTION):
+        elif category in (FindingCategory.UNSAFE_INPUT_HANDLING, FindingCategory.INJECTION, FindingCategory.SQL_INJECTION, FindingCategory.COMMAND_INJECTION, FindingCategory.INPUT_VALIDATION):
             has_db_syntax = any(term in ev_body for term in [
                 "syntax error", "sqlite3", "psycopg2", "mysql", "operationalerror",
                 "unclosed quotation mark", "sql syntax", "traceback", "badsqlgrammar",
                 "org.springframework.dao", "hibernate", "jpa", "jdbc"
             ])
+            has_xss_reflection = (
+                ev_status_code == 200
+                and ("<stressx-xss" in ev_body or "<svg/onload=stressx" in ev_body)
+            )
             has_differential = any(
                 obs.tool == "compare_responses" and (
                     obs.raw_data.get("length_delta", 0) > 0 or obs.raw_data.get("body_diff_length", 0) > 0
                 )
                 for obs in session.observations[-5:]
             )
-            if not has_db_syntax and not has_differential:
+            if not has_db_syntax and not has_xss_reflection and not has_differential:
                 is_empirically_proven = False
-                verification_critique = "No database error, command execution signature, or response differential observed. Bare HTTP status is insufficient."
+                verification_critique = "No database error, reflected XSS payload, command execution signature, or response differential observed. Bare HTTP status is insufficient."
+        elif category == FindingCategory.PATH_TRAVERSAL:
+            has_traversal = any(sig in ev_body for sig in ("root:x:0:0:", "root:*:0:0:", "[extensions]", "[fonts]", "daemon:x:"))
+            if not has_traversal:
+                is_empirically_proven = False
+                verification_critique = "No OS file signature (/etc/passwd or win.ini) observed in HTTP response body."
+        elif category == FindingCategory.API_SECURITY and "open redirect" in title.lower():
+            location_hdr = str((matched_obs_raw.get("headers") or {}).get("location") or (matched_obs_raw.get("headers") or {}).get("Location") or "").lower()
+            if not (ev_status_code in (301, 302, 303, 307, 308) and "evil.stressx.invalid" in location_hdr):
+                is_empirically_proven = False
+                verification_critique = "No external Location redirect to evil.stressx.invalid observed."
         elif category == FindingCategory.INFORMATION_DISCLOSURE:
             evidence_text = f"{endpoint} {description} {ev_body}".lower()
             has_leak = any(term in evidence_text for term in [

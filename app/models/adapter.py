@@ -457,12 +457,237 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                 return True
         return False
 
+    @staticmethod
+    def _norm_path(val: Any) -> str:
+        from urllib.parse import urlparse
+        s = str(val or "/").strip()
+        if s.startswith("http://") or s.startswith("https://"):
+            p = urlparse(s).path or "/"
+        else:
+            p = s.split("?")[0] or "/"
+        return p.rstrip("/") or "/"
+
+    @staticmethod
+    def _norm_path_and_query(val: Any) -> str:
+        from urllib.parse import urlparse
+        s = str(val or "/").strip()
+        if s.startswith("http://") or s.startswith("https://"):
+            u = urlparse(s)
+            p = u.path or "/"
+            return f"{p}?{u.query}" if u.query else p
+        return s or "/"
+
     def _latest_obs_context(self, session: Any) -> str:
         observations = getattr(session, "observations", [])
         if not observations:
-            return "Audit initialized."
+            return "Initial surface reconnaissance complete."
         last = observations[-1]
-        return f"Last step ({last.tool} on {last.target}) observed: {last.summary[:160]}"
+        raw = last.raw_data or {}
+        if raw.get("repetition_prevented") or raw.get("unverified_endpoint_blocked"):
+            return f"Previous action ({last.tool}) was blocked by guardrail; pivoting to a fresh surface/vector."
+        status_code = raw.get("status_code")
+        suggested_cnt = len(raw.get("findings_suggested") or [])
+        if suggested_cnt > 0:
+            return f"Prior {last.tool} on {last.target} confirmed {suggested_cnt} finding signal(s)."
+        if status_code in (401, 403):
+            return f"Prior {last.tool} on {last.target} hit HTTP {status_code} access control boundary."
+        if status_code in (400, 422):
+            return f"Prior {last.tool} on {last.target} returned HTTP {status_code} validation response."
+        if status_code is not None:
+            return f"Prior {last.tool} on {last.target} returned HTTP {status_code}."
+        return f"Prior {last.tool} on {last.target} completed ({last.summary[:100]})."
+
+    @staticmethod
+    def _dummy_value_for_field(field_name: str) -> Any:
+        fn = field_name.lower()
+        if any(k in fn for k in ("url", "uri", "webhook", "callback", "link", "redirect", "dest")):
+            return "https://example.com/callback"
+        if "email" in fn:
+            return "auditor@example.com"
+        if any(k in fn for k in ("password", "pass", "secret")):
+            return "Password123!"
+        if any(k in fn for k in ("qty", "quantity", "count", "items", "limit", "page", "age")):
+            return 1
+        if any(k in fn for k in ("amount", "price", "total", "balance")):
+            return 10.0
+        if fn == "id" or fn.endswith("_id"):
+            return 1
+        if any(k in fn for k in ("active", "enabled", "flag", "admin")):
+            return False
+        return "stressx_sample"
+
+    @classmethod
+    def _extract_fields_from_error_body(cls, body_text: str) -> list[str]:
+        fields: list[str] = []
+        if not body_text:
+            return fields
+        try:
+            parsed = json.loads(body_text)
+            if isinstance(parsed, dict):
+                detail = parsed.get("detail")
+                if isinstance(detail, list):
+                    for err in detail:
+                        if isinstance(err, dict):
+                            loc = err.get("loc")
+                            if isinstance(loc, list) and len(loc) >= 1:
+                                candidate = str(loc[-1])
+                                if candidate not in ("body", "query", "path", "header") and candidate not in fields:
+                                    fields.append(candidate)
+                errors = parsed.get("errors")
+                if isinstance(errors, dict):
+                    for k in errors.keys():
+                        if str(k) not in fields:
+                            fields.append(str(k))
+                elif isinstance(errors, list):
+                    for err in errors:
+                        if isinstance(err, dict) and (err.get("field") or err.get("path") or err.get("param")):
+                            fname = str(err.get("field") or err.get("path") or err.get("param"))
+                            if fname not in fields:
+                                fields.append(fname)
+        except Exception:
+            pass
+
+        for m in re.findall(r"(?:missing|required)[^\n'\"]{0,25}['\"]([a-zA-Z_][a-zA-Z0-9_]{0,30})['\"]", body_text, re.IGNORECASE):
+            if m not in fields:
+                fields.append(m)
+        return fields
+
+    @staticmethod
+    def _extract_resource_ids_from_body(body_text: str) -> list[str]:
+        ids: list[str] = []
+        if not body_text or not body_text.strip().startswith(("{", "[")):
+            return ids
+        try:
+            parsed = json.loads(body_text)
+        except Exception:
+            return ids
+
+        def scan(obj: Any, depth: int = 0) -> None:
+            if depth > 3 or len(ids) >= 5:
+                return
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    kl = str(k).lower()
+                    if kl in ("id", "user_id", "order_id", "account_id", "item_id", "procurement_id") and isinstance(v, (int, str)):
+                        sv = str(v).strip()
+                        if sv and sv not in ids and "/" not in sv:
+                            ids.append(sv)
+                    elif isinstance(v, (dict, list)):
+                        scan(v, depth + 1)
+            elif isinstance(obj, list):
+                for item in obj[:5]:
+                    scan(item, depth + 1)
+
+        scan(parsed)
+        return ids
+
+    def _learn_from_observations(self, session: Any) -> dict[str, Any]:
+        """Builds an adaptive knowledge state from all HTTP/tool observations and OpenAPI metadata."""
+        observations = getattr(session, "observations", [])
+        endpoint_params: dict[str, list[str]] = dict(session.context_data.get("endpoint_params") or {})
+
+        probed_methods: set[tuple[str, str]] = set()
+        endpoint_status: dict[str, int] = {}
+        endpoint_content_type: dict[str, str] = {}
+        endpoint_required_fields: dict[str, list[str]] = {}
+        endpoint_resource_ids: list[str] = []
+        auth_protected_paths: set[str] = set()
+        html_paths: set[str] = set()
+        unauth_ac_done: set[str] = set()
+        auth_ac_done: set[str] = set()
+
+        for obs in observations:
+            raw = obs.raw_data or {}
+            target_ep = self._norm_path(raw.get("endpoint") or raw.get("path") or obs.target or "/")
+            target_with_q = self._norm_path_and_query(raw.get("endpoint") or raw.get("path") or obs.target or "/")
+            if obs.tool == "audit_access_control":
+                matrix = raw.get("matrix") or {}
+                if "authenticated" in matrix:
+                    auth_ac_done.add(target_ep)
+                else:
+                    unauth_ac_done.add(target_ep)
+                unauth_code = (matrix.get("unauthenticated") or {}).get("status_code")
+                if unauth_code in (401, 403):
+                    auth_protected_paths.add(target_ep)
+
+            if obs.tool == "send_http_request":
+                req_meta = raw.get("request") or {}
+                req_method = str(req_meta.get("method") or "GET").upper()
+                if "?" not in target_with_q:
+                    probed_methods.add((target_ep, req_method))
+
+                status_code = raw.get("status_code")
+                body = str(raw.get("body") or "")
+                hdrs = raw.get("headers") or {}
+                ctype = str(hdrs.get("content-type") or hdrs.get("Content-Type") or "").lower()
+
+                if isinstance(status_code, int):
+                    endpoint_status[target_ep] = status_code
+                if ctype:
+                    endpoint_content_type[target_ep] = ctype
+                if status_code in (401, 403):
+                    auth_protected_paths.add(target_ep)
+                if status_code == 200 and ("text/html" in ctype or "<html" in body[:200].lower()):
+                    html_paths.add(target_ep)
+
+                if status_code in (400, 422):
+                    extracted = self._extract_fields_from_error_body(body)
+                    if extracted:
+                        cur = endpoint_required_fields.setdefault(target_ep, [])
+                        for f in extracted:
+                            if f not in cur:
+                                cur.append(f)
+
+                if status_code == 200:
+                    for rid in self._extract_resource_ids_from_body(body):
+                        if rid not in endpoint_resource_ids:
+                            endpoint_resource_ids.append(rid)
+
+        endpoint_sample_bodies: dict[str, str] = {}
+        all_field_eps = set(endpoint_required_fields.keys()) | set(endpoint_params.keys())
+        for ep in all_field_eps:
+            fields = list(endpoint_required_fields.get(ep, []))
+            for p in endpoint_params.get(ep, []):
+                if p not in fields:
+                    fields.append(p)
+            if fields:
+                sample_obj = {f: self._dummy_value_for_field(f) for f in fields[:6]}
+                endpoint_sample_bodies[ep] = json.dumps(sample_obj)
+
+        return {
+            "probed_methods": probed_methods,
+            "endpoint_status": endpoint_status,
+            "endpoint_content_type": endpoint_content_type,
+            "endpoint_required_fields": endpoint_required_fields,
+            "endpoint_sample_bodies": endpoint_sample_bodies,
+            "endpoint_resource_ids": endpoint_resource_ids,
+            "auth_protected_paths": auth_protected_paths,
+            "html_paths": html_paths,
+            "unauth_ac_done": unauth_ac_done,
+            "auth_ac_done": auth_ac_done,
+            "endpoint_params": endpoint_params,
+        }
+
+    def _synthesize_reasoning(
+        self,
+        session: Any,
+        learned: dict[str, Any],
+        hypothesis_family: str,
+        target: str,
+        rationale: str,
+    ) -> str:
+        """Creates a concise, observation-backed analytical explanation for the next decision."""
+        prior = self._latest_obs_context(session)
+        extra_clues: list[str] = []
+        base = target.split("?")[0]
+        if base in learned["endpoint_required_fields"]:
+            extra_clues.append(f"learned required fields {learned['endpoint_required_fields'][base]}")
+        elif base in learned["endpoint_status"]:
+            extra_clues.append(f"observed status HTTP {learned['endpoint_status'][base]}")
+        if session.context_data.get("active_token"):
+            extra_clues.append(f"authenticated as {session.context_data.get('active_user', 'user')}")
+        clue_str = f" ({'; '.join(extra_clues)})" if extra_clues else ""
+        return f"{prior} Hypothesis [{hypothesis_family}] on {target}{clue_str}: {rationale}"
 
     def _check_pending_evidence(self, session: Any) -> Optional[AgentDecision]:
         """Inspects observations for unrecorded findings or confirmed anomalies."""
@@ -509,14 +734,19 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                     },
                 )
 
-        # 2. Check raw HTTP probes for SQL syntax errors -> verify via compare_responses -> record_evidence
+        # 2. Check raw HTTP probes for SQLi, XSS, path traversal, open redirect, secrets, and stack traces
         for obs in observations:
             raw = obs.raw_data or {}
             if obs.tool == "send_http_request":
-                body_l = str(raw.get("body", "")).lower()
+                body_str = str(raw.get("body", ""))
+                body_l = body_str.lower()
                 status_code = raw.get("status_code")
-                target_ep = str(obs.target or "/")
-                base_ep = target_ep.split("?")[0]
+                target_ep = self._norm_path_and_query(obs.target or "/")
+                base_ep = self._norm_path(obs.target or "/")
+                hdrs = raw.get("headers") or {}
+                ctype = str(hdrs.get("content-type") or hdrs.get("Content-Type") or "").lower()
+                location_hdr = str(hdrs.get("location") or hdrs.get("Location") or "").lower()
+
                 is_sqli_err = any(sig in body_l for sig in (
                     "syntax error", "sqlite3", "psycopg2", "mysql", "operationalerror",
                     "unclosed quotation mark", "sql syntax", "badsqlgrammar"
@@ -529,7 +759,7 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                     return AgentDecision(
                         reasoning_summary=(
                             f"Step {obs.step} probe on {target_ep} triggered a database SQL syntax exception (HTTP {status_code}). "
-                            f"Verifying query logic manipulation with boolean differential comparison."
+                            f"Escalating hypothesis to boolean differential verification via compare_responses."
                         ),
                         next_action=f"Compare baseline vs boolean SQL payload on {base_ep} via compare_responses.",
                         tool="compare_responses",
@@ -538,6 +768,123 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                             "attack_path": f"{base_ep}?{param}=test' OR '1'='1",
                         },
                     )
+
+                # Reflected XSS check
+                if status_code == 200 and "<stressx-xss-probe>" in body_l and "application/json" not in ctype:
+                    title = f"Reflected Cross-Site Scripting (XSS) on {base_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, base_ep):
+                        self._attempted_evidence_keys.add((title.lower(), base_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Step {obs.step} probe to {target_ep} reflected unescaped HTML/script marker '<stressx-xss-probe>' "
+                                f"in HTTP 200 response ({ctype or 'text/html'}). Recording confirmed Reflected XSS."
+                            ),
+                            next_action=f"Record verified Reflected XSS finding on {base_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "INPUT_VALIDATION",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "HIGH",
+                                "confidence": "HIGH",
+                                "endpoint": base_ep,
+                                "description": f"Endpoint {base_ep} reflects user-supplied query input unescaped into HTML output.",
+                                "impact": "Arbitrary JavaScript execution in victim browsers, session hijacking, and CSRF bypass.",
+                                "causal_chain": [
+                                    f"Sent query probe {target_ep} containing <stressx-xss-probe>",
+                                    "Server echoed unescaped tag in HTTP 200 response body",
+                                ],
+                                "remediation": "Contextually HTML-encode all untrusted user input and enforce a strict Content-Security-Policy header.",
+                            },
+                        )
+
+                # Path Traversal check
+                if status_code == 200 and any(sig in body_l for sig in ("root:x:0:0:", "root:*:0:0:", "[extensions]", "[fonts]")):
+                    title = f"Path Traversal / Arbitrary File Disclosure on {base_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, base_ep):
+                        self._attempted_evidence_keys.add((title.lower(), base_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Step {obs.step} traversal probe {target_ep} returned OS file contents in HTTP 200 response. "
+                                f"Recording critical Path Traversal finding."
+                            ),
+                            next_action=f"Record verified Path Traversal finding on {base_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "PATH_TRAVERSAL",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "CRITICAL",
+                                "confidence": "HIGH",
+                                "endpoint": base_ep,
+                                "description": f"Endpoint {base_ep} allows directory traversal ('../') to read arbitrary host filesystem files.",
+                                "impact": "Disclosure of system files, application source code, and server secrets.",
+                                "causal_chain": [
+                                    f"Dispatched traversal probe {target_ep}",
+                                    "Response returned OS configuration file signatures (/etc/passwd or win.ini)",
+                                ],
+                                "remediation": "Canonicalize file paths, enforce strict allowlists/base-directory containment, and reject '..' segments.",
+                            },
+                        )
+
+                # Open Redirect check
+                if status_code in (301, 302, 303, 307, 308) and "evil.stressx.invalid" in location_hdr:
+                    title = f"Open Redirect Vulnerability on {base_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, base_ep):
+                        self._attempted_evidence_keys.add((title.lower(), base_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Step {obs.step} redirect probe {target_ep} produced HTTP {status_code} with external "
+                                f"Location '{location_hdr}'. Recording Open Redirect finding."
+                            ),
+                            next_action=f"Record verified Open Redirect finding on {base_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "API_SECURITY",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "MEDIUM",
+                                "confidence": "HIGH",
+                                "endpoint": base_ep,
+                                "description": f"Endpoint {base_ep} redirects callers to an arbitrary external URL supplied in query parameters.",
+                                "impact": "Facilitates phishing attacks and OAuth/SSO token leakage via trusted domain redirects.",
+                                "causal_chain": [
+                                    f"Sent redirect probe {target_ep}",
+                                    f"Server responded HTTP {status_code} Location: {location_hdr}",
+                                ],
+                                "remediation": "Validate redirect targets against an explicit allowlist of relative paths or trusted hostnames.",
+                            },
+                        )
+
+                # Verbose unhandled stack trace on HTTP 500 (non-SQLi)
+                if status_code == 500 and not is_sqli_err and any(sig in body_l for sig in (
+                    "traceback (most recent call last):", "org.springframework.", "java.lang.", "nullpointerexception", "typeerror:", "referenceerror:"
+                )):
+                    title = f"Verbose Internal Stack Trace Disclosure on {base_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, base_ep):
+                        self._attempted_evidence_keys.add((title.lower(), base_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Step {obs.step} probe to {target_ep} provoked an unhandled HTTP 500 containing internal framework stack trace details."
+                            ),
+                            next_action=f"Record stack trace error disclosure finding on {base_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "ERROR_DISCLOSURE",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "MEDIUM",
+                                "confidence": "HIGH",
+                                "endpoint": base_ep,
+                                "description": f"Unhandled server error on {base_ep} leaks internal stack traces, file paths, and framework internals.",
+                                "impact": "Exposes internal code structure and library versions to assist targeted exploitation.",
+                                "causal_chain": [
+                                    f"Dispatched probe {target_ep}",
+                                    "Server crashed with HTTP 500 returning raw framework stack trace",
+                                ],
+                                "remediation": "Configure global exception handling middleware to log traces server-side and return generic JSON errors.",
+                            },
+                        )
 
                 # Check for unauthenticated secret / env exposure
                 has_secret = (
@@ -851,15 +1198,25 @@ class AutonomousSecurityReasoningEngine(LocalModel):
         # 6. Dynamic state-driven planning for any live application
         bad_paths = set(session.context_data.get("disallowed_or_404_paths", []))
         endpoint_methods: dict[str, str] = session.context_data.get("endpoint_methods", {})
+        endpoint_methods_all: dict[str, list[str]] = session.context_data.get("endpoint_methods_all", {})
         interesting_params: list[str] = list(session.context_data.get("interesting_parameters", []))
-        prior_ctx = self._latest_obs_context(session)
+        learned = self._learn_from_observations(session)
 
         def already_ran(tool_name: str, args: dict[str, Any]) -> bool:
             if self._fingerprint(tool_name, args) in executed:
                 return True
-            target_ep = str(args.get("endpoint") or args.get("path") or "").strip().lower()
+            target_raw = args.get("endpoint") or args.get("path") or ""
+            target_ep = self._norm_path_and_query(target_raw).lower() if tool_name == "send_http_request" else self._norm_path(target_raw).lower()
+            req_method = str(args.get("method") or "GET").upper()
             for o in observations:
-                if o.tool == tool_name and str(o.target or "").strip().lower() == target_ep:
+                if o.tool != tool_name:
+                    continue
+                obs_ep = self._norm_path_and_query(o.target or "").lower() if tool_name == "send_http_request" else self._norm_path(o.target or "").lower()
+                if obs_ep == target_ep:
+                    if tool_name in ("send_http_request", "test_input_boundaries", "test_idempotency", "audit_access_control"):
+                        obs_m = str((o.raw_data or {}).get("method") or ((o.raw_data or {}).get("request") or {}).get("method") or "GET").upper()
+                        if obs_m != req_method:
+                            continue
                     return True
             return False
 
@@ -870,9 +1227,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             login_args = {"action": "login", "username": "alice", "password": "password123", "login_endpoint": login_ep}
             if not already_ran("manage_test_session", login_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Detected authentication endpoint {login_ep}; attempting session acquisition "
-                        f"to enable authenticated BOLA/IDOR and JWT security checks."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "AUTHENTICATION", login_ep,
+                        "Acquiring a standard user session token to unlock authenticated BOLA/IDOR and JWT signature checks.",
                     ),
                     next_action=f"Attempt authentication on {login_ep} via manage_test_session.",
                     tool="manage_test_session",
@@ -883,9 +1240,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
         fe_args = {"path": "/"}
         if "/" in discovered_eps and not already_ran("audit_frontend_assets", fe_args):
             return AgentDecision(
-                reasoning_summary=(
-                    f"{prior_ctx} Auditing root HTML, linked JavaScript bundles, and source maps (.js.map) "
-                    f"for hardcoded API keys, JWTs, or leaked environment config."
+                reasoning_summary=self._synthesize_reasoning(
+                    session, learned, "FRONTEND_SECRETS", "/",
+                    "Auditing root HTML, linked JS bundles, and .js.map source maps for hardcoded API keys, JWTs, or config leaks.",
                 ),
                 next_action="Inspect client-side HTML/JS bundles and source maps via audit_frontend_assets.",
                 tool="audit_frontend_assets",
@@ -896,9 +1253,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
         if not any(o.tool == "scan_sensitive_data" and (o.raw_data or {}).get("paths_scanned") and "/.env" in (o.raw_data or {}).get("paths_scanned", {}) for o in observations):
             if not already_ran("scan_sensitive_data", debug_scan_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Probing common sensitive/debug paths (/.env, /actuator/env, /debug/vars, /api/config) "
-                        f"for exposed credentials, internal IPs, or stack traces."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "SENSITIVE_EXPOSURE", "/",
+                        "Probing common exposed debug/config paths (/.env, /actuator/env, /debug/vars, /api/config) for credential or stack-trace leaks.",
                     ),
                     next_action="Scan root and common debug paths via scan_sensitive_data.",
                     tool="scan_sensitive_data",
@@ -912,16 +1269,16 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                 gql_args["endpoint"] = gql_ws_eps[0]
             if not already_ran("audit_graphql_websocket", gql_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Checking GraphQL (introspection, depth, batching) and WebSocket "
-                        f"(CSWSH origin validation) surfaces."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "API_SECURITY", gql_ws_eps[0] if gql_ws_eps else "/graphql",
+                        "Checking GraphQL (introspection, depth exhaustion, batching) and WebSocket (CSWSH origin validation) surfaces.",
                     ),
                     next_action="Audit GraphQL and WebSocket attack surfaces via audit_graphql_websocket.",
                     tool="audit_graphql_websocket",
                     arguments=gql_args,
                 )
 
-        # 6c. Prioritize all valid discovered endpoints for targeted multi-vector testing
+        # 6c. Prioritize all valid discovered (endpoint, method) pairs
         valid_eps = [ep for ep in discovered_eps if ep not in bad_paths]
         ranked_eps = sorted(
             valid_eps,
@@ -929,36 +1286,81 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             reverse=True,
         )
 
-        # Phase A: Security-first pass across all non-trivial endpoints (Access Control, Secrets, JWT/CORS, SSRF, Injection, Boundaries)
-        jwt_audited = any(o.tool == "audit_jwt_session" for o in observations)
+        ranked_pairs: list[tuple[str, str]] = []
         for ep in ranked_eps:
+            methods = endpoint_methods_all.get(ep) or [endpoint_methods.get(ep, "GET").upper()]
+            for m in methods:
+                m_u = str(m).upper()
+                if (ep, m_u) not in ranked_pairs:
+                    ranked_pairs.append((ep, m_u))
+
+        # Phase A: Security-first pass across all non-trivial (endpoint, method) pairs
+        jwt_audited = any(o.tool == "audit_jwt_session" for o in observations)
+        has_token = bool(session.context_data.get("active_token"))
+        learned_resource_id = learned["endpoint_resource_ids"][0] if learned["endpoint_resource_ids"] else None
+
+        for ep, method in ranked_pairs:
             ep_l = ep.lower()
-            method = endpoint_methods.get(ep, "GET").upper()
             is_trivial = ep == "/" or any(k in ep_l for k in ("/health", "/metrics", "/robots.txt", "/favicon", "/docs", "/openapi.json", "/swagger.json"))
             if is_trivial:
                 continue
 
-            # 1. Access control (unauth exposure, IDOR/BOLA, header privilege escalation)
-            ac_args = {"endpoint": ep, "method": method}
-            if not already_ran("audit_access_control", ac_args):
-                return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Evaluating authorization boundaries (unauthenticated access, IDOR/BOLA, "
-                        f"and X-Role/X-Forwarded-For header privilege escalation) on {method} {ep}."
-                    ),
-                    next_action=f"Run audit_access_control on {method} {ep}.",
-                    tool="audit_access_control",
-                    arguments=ac_args,
-                )
+            ep_params = list(learned["endpoint_params"].get(ep, []))
+            for rf in learned["endpoint_required_fields"].get(ep, []):
+                if rf not in ep_params:
+                    ep_params.append(rf)
 
-            # 2. JWT, cookie flags & CORS posture (on auth/user endpoints and first API endpoint)
-            if not jwt_audited or any(k in ep_l for k in ("auth", "login", "user", "profile", "me", "session")):
+            # 0. Direct HTTP recon probe (learns HTTP status, 422 required fields, JSON IDs, content-type)
+            if (ep, method) not in learned["probed_methods"] and "{" not in ep:
+                recon_args: dict[str, Any] = {"method": method, "path": ep}
+                if method in ("POST", "PUT", "PATCH"):
+                    recon_args["headers"] = {"Content-Type": "application/json"}
+                    recon_args["body"] = learned["endpoint_sample_bodies"].get(ep, "{}")
+                if not already_ran("send_http_request", recon_args):
+                    return AgentDecision(
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "ACTIVE_RECON", ep,
+                            f"Probing {method} {ep} directly to inspect status codes, headers, required JSON fields, and live entity IDs.",
+                        ),
+                        next_action=f"Send initial {method} probe to {ep}.",
+                        tool="send_http_request",
+                        arguments=recon_args,
+                    )
+
+            # 1. Access control (unauth exposure, IDOR/BOLA using learned resource_id, header privilege escalation)
+            ac_args: dict[str, Any] = {"endpoint": ep, "method": method}
+            if learned_resource_id and "{" in ep:
+                ac_args["resource_id"] = learned_resource_id
+            needs_post_auth_recheck = (
+                has_token
+                and ep in learned["unauth_ac_done"]
+                and ep not in learned["auth_ac_done"]
+                and (ep in learned["auth_protected_paths"] or "{" in ep)
+            )
+            if needs_post_auth_recheck or not already_ran("audit_access_control", ac_args):
+                if self._fingerprint("audit_access_control", ac_args) not in executed:
+                    return AgentDecision(
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "AUTHORIZATION", ep,
+                            (
+                                f"Re-evaluating {method} {ep} with active bearer token to test cross-tenant IDOR/BOLA."
+                                if needs_post_auth_recheck else
+                                f"Testing unauthenticated access, IDOR/BOLA, and X-Role/X-Forwarded-For header privilege escalation on {method} {ep}."
+                            ),
+                        ),
+                        next_action=f"Run audit_access_control on {method} {ep}.",
+                        tool="audit_access_control",
+                        arguments=ac_args,
+                    )
+
+            # 2. JWT, cookie flags & CORS posture (on auth/user/protected endpoints and first API endpoint)
+            if not jwt_audited or ep in learned["auth_protected_paths"] or any(k in ep_l for k in ("auth", "login", "user", "profile", "me", "session")):
                 jwt_args = {"endpoint": ep, "method": method}
                 if not already_ran("audit_jwt_session", jwt_args):
                     return AgentDecision(
-                        reasoning_summary=(
-                            f"{prior_ctx} Auditing JWT signature enforcement (alg:none, weak HMAC), "
-                            f"session cookie security flags, and CORS origin reflection on {method} {ep}."
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "SESSION_TOKEN_ABUSE", ep,
+                            f"Auditing JWT signature validation (alg:none, weak HMAC), cookie flags, and CORS origin reflection on {method} {ep}.",
                         ),
                         next_action=f"Run audit_jwt_session on {method} {ep}.",
                         tool="audit_jwt_session",
@@ -970,22 +1372,23 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             scan_args = {"endpoint": ep, "method": scan_method}
             if not already_ran("scan_sensitive_data", scan_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Inspecting {scan_method} {ep} responses for leaked secrets, DB URIs, "
-                        f"private IPs, plaintext passwords, or verbose stack traces."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "INFORMATION_DISCLOSURE", ep,
+                        f"Scanning {scan_method} {ep} responses for leaked credentials, DB connection URIs, internal IPs, or stack traces.",
                     ),
                     next_action=f"Run scan_sensitive_data on {scan_method} {ep}.",
                     tool="scan_sensitive_data",
                     arguments=scan_args,
                 )
 
-            # 4. SSRF probe if endpoint or parameters accept URLs/webhooks/exports
-            has_url_hint = any(k in ep_l for k in ("url", "webhook", "callback", "fetch", "preview", "proxy", "import", "redirect")) or any(
+            # 4. SSRF probe when this endpoint's own parameters or path suggest URL/webhook/export handling
+            has_ep_url_param = any(
                 any(k in p.lower() for k in ("url", "uri", "webhook", "callback", "dest", "target"))
-                for p in interesting_params
+                for p in ep_params
             )
-            if has_url_hint:
-                ssrf_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="ssrf")
+            has_ep_url_route = any(k in ep_l for k in ("url", "webhook", "callback", "fetch", "preview", "proxy", "import", "redirect"))
+            if has_ep_url_param or has_ep_url_route:
+                ssrf_param = self._infer_param_for_endpoint(ep, ep_params or interesting_params, purpose="ssrf")
                 ssrf_method = method if method in ("GET", "POST", "PUT") else "POST"
                 ssrf_loc = "query" if ssrf_method == "GET" else "body_json"
                 ssrf_args = {
@@ -996,60 +1399,113 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                 }
                 if not already_ran("probe_ssrf", ssrf_args):
                     return AgentDecision(
-                        reasoning_summary=(
-                            f"{prior_ctx} Surface {ssrf_method} {ep} may process external URLs via parameter '{ssrf_param}'. "
-                            f"Probing cloud metadata (169.254.169.254) and loopback bypasses for SSRF."
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "SSRF", ep,
+                            f"Parameter '{ssrf_param}' on {ssrf_method} {ep} accepts external URLs/callbacks; probing cloud metadata (169.254.169.254) and loopback bypasses.",
                         ),
                         next_action=f"Run probe_ssrf on {ssrf_method} {ep} (parameter '{ssrf_param}').",
                         tool="probe_ssrf",
                         arguments=ssrf_args,
                     )
 
-            # 5. SQLi delimiter probe for search/query endpoints
-            if any(k in ep_l for k in ("search", "query", "filter", "find")):
-                q_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="sqli")
-                sqli_args = {"method": "GET", "path": f"{ep}?{q_param}='"}
-                if not already_ran("send_http_request", sqli_args):
-                    return AgentDecision(
-                        reasoning_summary=(
-                            f"{prior_ctx} Search/query route {ep} accepts user filter '{q_param}'. "
-                            f"Injecting single-quote delimiter to detect unescaped SQL syntax exceptions."
-                        ),
-                        next_action=f"Send SQL delimiter probe GET {ep}?{q_param}='.",
-                        tool="send_http_request",
-                        arguments=sqli_args,
-                    )
+            # 5. Contextual injection, XSS, path traversal, and open redirect probes on GET routes
+            if method == "GET" and "{" not in ep:
+                query_candidates = [p for p in ep_params if not any(k in p.lower() for k in ("url", "webhook", "callback"))]
+                has_query_hint = bool(query_candidates) or any(k in ep_l for k in ("search", "query", "filter", "find", "items", "products", "users", "report"))
+                if has_query_hint:
+                    q_param = self._infer_param_for_endpoint(ep, query_candidates or interesting_params, purpose="sqli")
+                    sqli_args = {"method": "GET", "path": f"{ep}?{q_param}='"}
+                    if not already_ran("send_http_request", sqli_args):
+                        return AgentDecision(
+                            reasoning_summary=self._synthesize_reasoning(
+                                session, learned, "INJECTION", ep,
+                                f"Injecting single-quote delimiter into query parameter '{q_param}' on GET {ep} to detect unescaped SQL syntax faults.",
+                            ),
+                            next_action=f"Send SQL delimiter probe GET {ep}?{q_param}='.",
+                            tool="send_http_request",
+                            arguments=sqli_args,
+                        )
 
-            # 6. Input boundary & type confusion fuzzing
-            boundary_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="boundary")
+                if ep in learned["html_paths"] or any(k in ep_l for k in ("search", "query", "preview", "message", "error")):
+                    xss_param = self._infer_param_for_endpoint(ep, ep_params or interesting_params, purpose="sqli")
+                    xss_args = {"method": "GET", "path": f"{ep}?{xss_param}=<stressx-xss-probe>"}
+                    if not already_ran("send_http_request", xss_args):
+                        return AgentDecision(
+                            reasoning_summary=self._synthesize_reasoning(
+                                session, learned, "REFLECTED_XSS", ep,
+                                f"Probing parameter '{xss_param}' on GET {ep} with HTML tag marker to detect unescaped Reflected XSS.",
+                            ),
+                            next_action=f"Send Reflected XSS marker probe GET {ep}?{xss_param}=<stressx-xss-probe>.",
+                            tool="send_http_request",
+                            arguments=xss_args,
+                        )
+
+                file_params = [p for p in ep_params if any(k in p.lower() for k in ("file", "path", "doc", "template", "report", "name"))]
+                if file_params or any(k in ep_l for k in ("file", "download", "export", "template", "doc", "view", "read")):
+                    t_param = file_params[0] if file_params else "file"
+                    trav_args = {"method": "GET", "path": f"{ep}?{t_param}=../../../etc/passwd"}
+                    if not already_ran("send_http_request", trav_args):
+                        return AgentDecision(
+                            reasoning_summary=self._synthesize_reasoning(
+                                session, learned, "PATH_TRAVERSAL", ep,
+                                f"Endpoint {ep} handles file/document references via '{t_param}'; testing directory traversal ('../../../etc/passwd').",
+                            ),
+                            next_action=f"Send path traversal probe GET {ep}?{t_param}=../../../etc/passwd.",
+                            tool="send_http_request",
+                            arguments=trav_args,
+                        )
+
+                redir_params = [p for p in ep_params if any(k in p.lower() for k in ("next", "redirect", "return", "goto", "continue"))]
+                if redir_params or any(k in ep_l for k in ("redirect", "callback", "oauth", "sso", "logout")):
+                    r_param = redir_params[0] if redir_params else "next"
+                    redir_args = {"method": "GET", "path": f"{ep}?{r_param}=https://evil.stressx.invalid"}
+                    if not already_ran("send_http_request", redir_args):
+                        return AgentDecision(
+                            reasoning_summary=self._synthesize_reasoning(
+                                session, learned, "OPEN_REDIRECT", ep,
+                                f"Probing redirect parameter '{r_param}' on GET {ep} with external host to test Open Redirect enforcement.",
+                            ),
+                            next_action=f"Send open redirect probe GET {ep}?{r_param}=https://evil.stressx.invalid.",
+                            tool="send_http_request",
+                            arguments=redir_args,
+                        )
+
+            # 6. Input boundary & type confusion fuzzing (using learned required fields & baseline body!)
+            boundary_param = self._infer_param_for_endpoint(ep, ep_params or interesting_params, purpose="boundary")
             boundary_method = method if method in ("GET", "POST", "PUT", "DELETE", "PATCH") else "GET"
-            boundary_args = {"endpoint": ep, "method": boundary_method, "parameter_name": boundary_param}
+            boundary_args: dict[str, Any] = {
+                "endpoint": ep,
+                "method": boundary_method,
+                "parameter_name": boundary_param,
+            }
+            if boundary_method in ("POST", "PUT", "PATCH") and ep in learned["endpoint_sample_bodies"]:
+                boundary_args["baseline_body"] = learned["endpoint_sample_bodies"][ep]
             if not already_ran("test_input_boundaries", boundary_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Fuzzing input validation boundaries, negative values, and type confusion "
-                        f"for parameter '{boundary_param}' on {boundary_method} {ep}."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "INPUT_VALIDATION", ep,
+                        f"Fuzzing boundary conditions, negative numbers, oversized strings, and type confusion for parameter '{boundary_param}' on {boundary_method} {ep}.",
                     ),
                     next_action=f"Run test_input_boundaries on {boundary_method} {ep} ({boundary_param}).",
                     tool="test_input_boundaries",
                     arguments=boundary_args,
                 )
 
-            # 7. Idempotency replay for mutating routes
+            # 7. Idempotency replay for mutating routes (using learned baseline body!)
             if method in ("POST", "PUT", "PATCH", "DELETE") and not any(k in ep_l for k in ("login", "signin", "auth/token")):
                 idemp_args = {
                     "path": ep,
                     "method": method,
-                    "body": '{"payload": "stressx_idempotency_probe"}',
+                    "body": learned["endpoint_sample_bodies"].get(ep, '{"payload": "stressx_idempotency_probe"}'),
                     "idempotency_header": "Idempotency-Key",
                     "scenario": "sequential_replay",
                     "replay_count": 2,
                 }
                 if not already_ran("test_idempotency", idemp_args):
                     return AgentDecision(
-                        reasoning_summary=(
-                            f"{prior_ctx} Mutating endpoint {method} {ep} handles state changes. "
-                            f"Testing sequential Idempotency-Key replay for duplicate operations or unhandled 500s."
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "DUPLICATE_OPERATION", ep,
+                            f"Replaying {method} {ep} sequentially with identical Idempotency-Key to check for duplicate writes or unhandled 500 constraint faults.",
                         ),
                         next_action=f"Run test_idempotency on {method} {ep}.",
                         tool="test_idempotency",
@@ -1061,9 +1517,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                 inj_args = {"path": ep, "method": method if method in ("POST", "PUT", "GET") else "POST"}
                 if not already_ran("inject_failure", inj_args):
                     return AgentDecision(
-                        reasoning_summary=(
-                            f"{prior_ctx} Detected simulation/worker control route {ep}. "
-                            f"Evaluating resilience degradation and recovery behavior."
+                        reasoning_summary=self._synthesize_reasoning(
+                            session, learned, "RESILIENCE_FAILURE", ep,
+                            f"Injecting controlled fault into simulation/worker control route {ep} to verify graceful degradation and recovery.",
                         ),
                         next_action=f"Run inject_failure against {ep}.",
                         tool="inject_failure",
@@ -1072,18 +1528,17 @@ class AutonomousSecurityReasoningEngine(LocalModel):
 
         # Phase B: Quantitative Resilience, Concurrency & Rate-Limiting on top-priority functional endpoints
         resilience_candidates = [
-            ep for ep in ranked_eps
+            (ep, m) for ep, m in ranked_pairs
             if not any(k in ep.lower() for k in ("/health", "/metrics", "/robots.txt", "/favicon", "/docs", "/openapi.json", "/swagger.json"))
-        ] or ranked_eps
+        ] or ranked_pairs
 
-        for ep in resilience_candidates[:3]:
-            method = endpoint_methods.get(ep, "GET").upper()
+        for ep, method in resilience_candidates[:3]:
             base_args = {"path": ep, "method": method, "sample_count": 5}
             if not already_ran("measure_baseline", base_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Functional security probes complete on {ep}. "
-                        f"Establishing quantitative latency and status baseline before concurrency/load stress."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "SYSTEM_RESILIENCE", ep,
+                        f"Establishing healthy latency and status distribution baseline on {method} {ep} prior to concurrency and load stress.",
                     ),
                     next_action=f"Run measure_baseline on {method} {ep}.",
                     tool="measure_baseline",
@@ -1093,9 +1548,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             conc_args = {"path": ep, "method": method, "concurrency_level": 5}
             if not already_ran("concurrency_test", conc_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Baseline established on {ep}. Dispatching 5 simultaneous workers "
-                        f"to detect race conditions, lock contention, or pool exhaustion."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "CONCURRENCY", ep,
+                        f"Dispatching 5 simultaneous workers to {method} {ep} to surface race conditions, DB lock contention, or pool exhaustion.",
                     ),
                     next_action=f"Run concurrency_test on {method} {ep}.",
                     tool="concurrency_test",
@@ -1105,9 +1560,9 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             press_args = {"path": ep, "method": method, "initial_rate": 5, "max_rate": 20, "concurrency": 3}
             if not already_ran("pressure_test", press_args):
                 return AgentDecision(
-                    reasoning_summary=(
-                        f"{prior_ctx} Running adaptive pressure escalation (5->20 req/s) on {method} {ep} "
-                        f"to verify rate-limiting (HTTP 429) and backpressure recovery."
+                    reasoning_summary=self._synthesize_reasoning(
+                        session, learned, "RATE_LIMITING", ep,
+                        f"Escalating request pressure (5->20 req/s) on {method} {ep} to verify HTTP 429 rate limiting and backpressure recovery.",
                     ),
                     next_action=f"Run pressure_test on {method} {ep}.",
                     tool="pressure_test",
