@@ -221,13 +221,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="font-mono font-semibold text-[var(--ink)]">{stats.active_audits}</span>
             </div>
             <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
-              <ShieldAlert className="w-3.5 h-3.5 text-[#ff7f57]" />
+              <ShieldAlert className="w-3.5 h-3.5 text-[var(--hot-ink)]" />
               <span className="text-[var(--ink-3)]">Findings</span>
               <span className="font-mono font-semibold text-[var(--ink)]">{stats.total_findings}</span>
             </div>
             <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
               <span className="text-[var(--ink-3)]">Critical</span>
-              <span className="font-mono font-semibold text-[#ff7f57]">{stats.critical_findings}</span>
+              <span className="font-mono font-semibold text-[var(--hot-ink)]">{stats.critical_findings}</span>
             </div>
             <button
               onClick={loadData}
@@ -480,8 +480,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)]">
-                      <div className="text-[10px] uppercase tracking-wider text-[#ff7f57] font-semibold">Crit</div>
-                      <div className="text-lg font-bold font-mono text-[#ff7f57] mt-0.5">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--hot-ink)] font-semibold">Crit</div>
+                      <div className="text-lg font-bold font-mono text-[var(--hot-ink)] mt-0.5">
                         {selectedSummary.critical_count}
                       </div>
                     </div>

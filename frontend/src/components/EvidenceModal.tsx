@@ -168,7 +168,7 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({ finding, onClose }
             </div>
           </div>
 
-          <div className="bg-[rgba(200,255,0,0.06)] border border-[rgba(200,255,0,0.22)] p-4 rounded-xl space-y-1">
+          <div className="bg-[var(--accent-soft)] border border-[var(--accent-ring)] p-4 rounded-xl space-y-1">
             <span className="font-semibold text-[var(--accent)] uppercase tracking-wider text-[11px]">
               Recommended Remediation
             </span>

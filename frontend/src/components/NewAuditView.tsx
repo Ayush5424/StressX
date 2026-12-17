@@ -120,7 +120,7 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
       </div>
 
       {error && (
-        <div className="p-4 rounded-2xl bg-[rgba(255,106,61,0.1)] border border-[rgba(255,106,61,0.35)] text-[#ff9372] text-sm flex items-start gap-3">
+        <div className="p-4 rounded-2xl bg-[var(--hot-soft)] border border-[var(--hot-ring)] text-[var(--hot-ink)] text-sm flex items-start gap-3">
           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[var(--hot)]" />
           <div className="flex-1">
             <div className="font-semibold text-[var(--ink)]">Configuration Error</div>
@@ -142,7 +142,7 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
               onClick={() => setTargetMode('url')}
               className={`p-4 rounded-2xl border text-left flex items-start gap-3.5 transition ${
                 targetMode === 'url'
-                  ? 'border-[var(--accent)] bg-[rgba(200,255,0,0.06)]'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                   : 'border-[var(--rule)] bg-[var(--bg-2)] hover:border-[var(--rule-2)]'
               }`}
             >
@@ -162,7 +162,7 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
               onClick={() => setTargetMode('directory')}
               className={`p-4 rounded-2xl border text-left flex items-start gap-3.5 transition ${
                 targetMode === 'directory'
-                  ? 'border-[var(--accent)] bg-[rgba(200,255,0,0.06)]'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                   : 'border-[var(--rule)] bg-[var(--bg-2)] hover:border-[var(--rule-2)]'
               }`}
             >
@@ -280,7 +280,7 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                 step="1"
                 value={selectedSteps}
                 onChange={(e) => setSelectedSteps(Number(e.target.value))}
-                className="w-44 accent-[#c8ff00] cursor-pointer"
+                className="w-44 accent-[var(--accent)] cursor-pointer"
               />
             </div>
             <button
@@ -396,7 +396,7 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                 max={Math.max(50, analysis.complexity.max_steps_allowed || 40)}
                 value={selectedSteps}
                 onChange={(e) => setSelectedSteps(parseInt(e.target.value, 10))}
-                className="w-full h-2 bg-[var(--card-2)] rounded-full appearance-none cursor-pointer accent-[#c8ff00]"
+                className="w-full h-2 bg-[var(--card-2)] rounded-full appearance-none cursor-pointer accent-[var(--accent)]"
               />
               <div className="flex justify-between text-xs text-[var(--ink-3)] font-mono">
                 <span>Min: {analysis.complexity.min_steps || 5}</span>

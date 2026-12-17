@@ -517,11 +517,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       {currentEndpointsTested}
                     </span>
                   </div>
-                  <div className="bg-[var(--bg-2)] p-3.5 rounded-xl border border-[rgba(255,106,61,0.3)]">
-                    <span className="text-[10px] uppercase font-semibold text-[#ff7f57] block tracking-wider">
+                  <div className="bg-[var(--bg-2)] p-3.5 rounded-xl border border-[var(--hot-ring)]">
+                    <span className="text-[10px] uppercase font-semibold text-[var(--hot-ink)] block tracking-wider">
                       Critical
                     </span>
-                    <span className="text-base font-bold font-mono text-[#ff7f57] mt-0.5 block">
+                    <span className="text-base font-bold font-mono text-[var(--hot-ink)] mt-0.5 block">
                       {criticalCount}
                     </span>
                   </div>
@@ -694,7 +694,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             </div>
 
                             {f.remediation && (
-                              <div className="bg-[rgba(200,255,0,0.06)] border border-[rgba(200,255,0,0.22)] p-3.5 rounded-xl text-xs space-y-1">
+                              <div className="bg-[var(--accent-soft)] border border-[var(--accent-ring)] p-3.5 rounded-xl text-xs space-y-1">
                                 <span className="font-semibold text-[var(--accent)] uppercase text-[10px] tracking-wider block">
                                   Recommended Remediation
                                 </span>
@@ -743,8 +743,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                               <div
                                 className={`p-3.5 rounded-xl border text-xs ${
                                   replayState.error
-                                    ? 'bg-[rgba(255,106,61,0.1)] border-[rgba(255,106,61,0.34)] text-[#ff9372]'
-                                    : 'bg-[rgba(200,255,0,0.06)] border-[rgba(200,255,0,0.28)] text-[var(--ink-15)]'
+                                    ? 'bg-[var(--hot-soft)] border-[var(--hot-ring)] text-[var(--hot-ink)]'
+                                    : 'bg-[var(--accent-soft)] border-[var(--accent-ring)] text-[var(--ink-15)]'
                                 }`}
                               >
                                 {replayState.error ? (
@@ -933,7 +933,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                   <tr className="bg-[var(--bg-2)]">
                                     <td colSpan={8} className="px-4 py-2.5 font-sans text-xs">
                                       {replayState.error ? (
-                                        <span className="text-[#ff7f57]">Replay error: {replayState.error}</span>
+                                        <span className="text-[var(--hot-ink)]">Replay error: {replayState.error}</span>
                                       ) : (
                                         <span className="text-[var(--ink-15)]">
                                           <strong className="text-[var(--accent)]">Replayed Step {a.step}:</strong>{' '}

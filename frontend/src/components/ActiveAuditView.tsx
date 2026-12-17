@@ -245,7 +245,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
             <button
               onClick={handleStop}
               disabled={stopping}
-              className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[rgba(255,106,61,0.14)] hover:bg-[rgba(255,106,61,0.22)] text-[#ff7f57] border border-[rgba(255,106,61,0.34)] flex items-center gap-1.5 transition disabled:opacity-50"
+              className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--hot-soft)] hover:brightness-110 text-[var(--hot-ink)] border border-[var(--hot-ring)] flex items-center gap-1.5 transition disabled:opacity-50"
             >
               <Square className="w-3 h-3 fill-current" />
               <span>{stopping ? 'Stopping…' : 'Stop audit'}</span>
@@ -275,7 +275,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="p-4 rounded-2xl bg-[rgba(255,106,61,0.1)] border border-[rgba(255,106,61,0.35)] text-[#ff9372] text-xs sm:text-sm flex items-start gap-3">
+        <div className="p-4 rounded-2xl bg-[var(--hot-soft)] border border-[var(--hot-ring)] text-[var(--hot-ink)] text-xs sm:text-sm flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-[var(--hot)] shrink-0 mt-0.5" />
           <div className="space-y-1 min-w-0 flex-1">
             <div className="font-semibold text-[var(--ink)]">Audit Execution Notice</div>
@@ -338,7 +338,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
           <div className="text-[11px] font-semibold text-[var(--ink-3)] uppercase tracking-wider mb-1.5">
             Confirmed Findings
           </div>
-          <div className="text-2xl font-bold text-[#ff7f57] font-mono">{findings.length}</div>
+          <div className="text-2xl font-bold text-[var(--hot-ink)] font-mono">{findings.length}</div>
           <p className="text-xs text-[var(--ink-3)] mt-1">Empirically verified vulnerabilities</p>
         </div>
       </div>

@@ -3,52 +3,58 @@
 @tailwind utilities;
 
 :root {
-  --bg: #070708;
-  --bg-2: #0b0b0d;
-  --card: #131316;
-  --card-2: #1c1c20;
-  --rule: #26262c;
-  --rule-2: #3c3c46;
-  --ink: #fafafa;
-  --ink-15: #e4e4e7;
-  --ink-2: #b4b4bc;
-  --ink-3: #8e8e98;
-  --accent: #c8ff00;
-  --accent-ink: #14170a;
-  --cta: #c8ff00;
-  --cta-ink: #14170a;
-  --live: #c8ff00;
-  --hot: #ff6a3d;
+  /* Uploaded Palette: #0A0F14 · #0F3D3E · #2E6F73 · #7FB3B8 · #EADCC8 · #C6601F */
+  --bg: #0A0F14;
+  --bg-2: #0E171D;
+  --card: #102026;
+  --card-2: #0F3D3E;
+  --rule: #1C4447;
+  --rule-2: #2E6F73;
+  --ink: #EADCC8;
+  --ink-15: #D6CABA;
+  --ink-2: #9EB8BA;
+  --ink-3: #6D9397;
+  --accent: #7FB3B8;
+  --accent-ink: #0A0F14;
+  --accent-soft: rgba(127, 179, 184, 0.11);
+  --accent-ring: rgba(127, 179, 184, 0.36);
+  --cta: #C6601F;
+  --cta-ink: #FAF5ED;
+  --live: #7FB3B8;
+  --hot: #E07838;
+  --hot-soft: rgba(198, 96, 31, 0.14);
+  --hot-ring: rgba(198, 96, 31, 0.42);
+  --hot-ink: #F2A877;
 
   /* Apple / InternDoor Liquid Glass Tokens */
   --lg-blur: 16px;
   --lg-sat: 2.15;
   --lg-glass: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.085) 0%,
-    rgba(18, 18, 22, 0.24) 48%,
-    rgba(255, 255, 255, 0.035) 100%
+    rgba(127, 179, 184, 0.11) 0%,
+    rgba(15, 61, 62, 0.28) 48%,
+    rgba(234, 220, 200, 0.05) 100%
   );
   --lg-glass-scrolled: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(16, 16, 20, 0.34) 48%,
-    rgba(255, 255, 255, 0.045) 100%
+    rgba(127, 179, 184, 0.14) 0%,
+    rgba(10, 15, 20, 0.42) 48%,
+    rgba(234, 220, 200, 0.07) 100%
   );
-  --lg-panel: rgba(24, 24, 30, 0.34);
-  --lg-sheet: rgba(18, 18, 22, 0.62);
-  --lg-veil: rgba(5, 5, 6, 0.66);
-  --lg-well: rgba(255, 255, 255, 0.04);
+  --lg-panel: rgba(15, 61, 62, 0.36);
+  --lg-sheet: rgba(10, 15, 20, 0.72);
+  --lg-veil: rgba(6, 10, 14, 0.72);
+  --lg-well: rgba(127, 179, 184, 0.07);
   --lg-lens: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(255, 255, 255, 0.08) 100%
+    rgba(127, 179, 184, 0.22) 0%,
+    rgba(46, 111, 115, 0.14) 100%
   );
-  --lg-hover-lens: rgba(255, 255, 255, 0.065);
-  --lg-rim: rgba(255, 255, 255, 0.18);
-  --lg-hi: rgba(255, 255, 255, 0.52);
-  --lg-lo: rgba(255, 255, 255, 0.1);
-  --lg-edge: rgba(255, 255, 255, 0.1);
+  --lg-hover-lens: rgba(127, 179, 184, 0.09);
+  --lg-rim: rgba(127, 179, 184, 0.24);
+  --lg-hi: rgba(234, 220, 200, 0.45);
+  --lg-lo: rgba(127, 179, 184, 0.12);
+  --lg-edge: rgba(127, 179, 184, 0.16);
 
   /* Motion & Springs */
   --snap: cubic-bezier(0.2, 0.9, 0.25, 1);
@@ -75,49 +81,54 @@
 }
 
 :root[data-theme='light'] {
-  --bg: #f4f4f6;
-  --bg-2: #eaeaee;
-  --card: #ffffff;
-  --card-2: #f4f4f7;
-  --rule: #dedee4;
-  --rule-2: #c6c6cf;
-  --ink: #09090b;
-  --ink-15: #18181b;
-  --ink-2: #3f3f46;
-  --ink-3: #52525b;
-  --accent: #4a6100;
-  --accent-ink: #ffffff;
-  --cta: #c8ff00;
-  --cta-ink: #14170a;
-  --live: #4a6100;
-  --hot: #d9481f;
+  --bg: #F3ECE1;
+  --bg-2: #EADCC8;
+  --card: #FAF6F0;
+  --card-2: #EADCC8;
+  --rule: #D6C5AE;
+  --rule-2: #7FB3B8;
+  --ink: #0A0F14;
+  --ink-15: #0F3D3E;
+  --ink-2: #2E6F73;
+  --ink-3: #4E7A7D;
+  --accent: #0F3D3E;
+  --accent-ink: #EADCC8;
+  --accent-soft: rgba(46, 111, 115, 0.1);
+  --accent-ring: rgba(46, 111, 115, 0.36);
+  --cta: #C6601F;
+  --cta-ink: #FAF5ED;
+  --live: #2E6F73;
+  --hot: #C6601F;
+  --hot-soft: rgba(198, 96, 31, 0.12);
+  --hot-ring: rgba(198, 96, 31, 0.38);
+  --hot-ink: #A84A10;
 
   --lg-glass: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.7) 0%,
-    rgba(255, 255, 255, 0.42) 50%,
-    rgba(255, 255, 255, 0.58) 100%
+    rgba(250, 246, 240, 0.72) 0%,
+    rgba(234, 220, 200, 0.48) 50%,
+    rgba(127, 179, 184, 0.2) 100%
   );
   --lg-glass-scrolled: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.84) 0%,
-    rgba(255, 255, 255, 0.62) 50%,
-    rgba(255, 255, 255, 0.74) 100%
+    rgba(250, 246, 240, 0.86) 0%,
+    rgba(234, 220, 200, 0.66) 50%,
+    rgba(127, 179, 184, 0.24) 100%
   );
-  --lg-panel: rgba(255, 255, 255, 0.54);
-  --lg-sheet: rgba(255, 255, 255, 0.78);
-  --lg-veil: rgba(9, 9, 11, 0.36);
-  --lg-well: rgba(9, 9, 11, 0.05);
+  --lg-panel: rgba(250, 246, 240, 0.62);
+  --lg-sheet: rgba(250, 246, 240, 0.84);
+  --lg-veil: rgba(10, 15, 20, 0.42);
+  --lg-well: rgba(15, 61, 62, 0.06);
   --lg-lens: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(244, 244, 248, 0.86) 100%
+    rgba(250, 246, 240, 0.96) 0%,
+    rgba(234, 220, 200, 0.86) 100%
   );
-  --lg-hover-lens: rgba(9, 9, 11, 0.05);
-  --lg-rim: rgba(255, 255, 255, 0.8);
+  --lg-hover-lens: rgba(15, 61, 62, 0.07);
+  --lg-rim: rgba(250, 246, 240, 0.85);
   --lg-hi: rgba(255, 255, 255, 0.95);
-  --lg-lo: rgba(9, 9, 11, 0.08);
-  --lg-edge: rgba(9, 9, 11, 0.09);
+  --lg-lo: rgba(15, 61, 62, 0.12);
+  --lg-edge: rgba(46, 111, 115, 0.18);
 }
 
 html, body, #root {
@@ -166,16 +177,17 @@ code, pre, .font-mono {
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(ellipse 46% 32% at 18% 0%, rgba(200, 255, 0, 0.11), transparent 72%),
-    radial-gradient(ellipse 40% 28% at 84% 4%, rgba(56, 189, 248, 0.08), transparent 72%),
-    radial-gradient(ellipse 36% 24% at 50% 2%, rgba(255, 255, 255, 0.04), transparent 70%),
-    radial-gradient(ellipse 50% 35% at 50% 100%, rgba(200, 255, 0, 0.04), transparent 75%);
+    radial-gradient(ellipse 48% 34% at 20% 0%, rgba(127, 179, 184, 0.14), transparent 72%),
+    radial-gradient(ellipse 42% 30% at 84% 4%, rgba(46, 111, 115, 0.18), transparent 72%),
+    radial-gradient(ellipse 36% 24% at 50% 2%, rgba(234, 220, 200, 0.05), transparent 70%),
+    radial-gradient(ellipse 52% 34% at 50% 100%, rgba(198, 96, 31, 0.09), transparent 75%);
 }
 
 :root[data-theme='light'] .ambient-canvas {
   background:
-    radial-gradient(ellipse 46% 32% at 18% 0%, rgba(200, 255, 0, 0.22), transparent 72%),
-    radial-gradient(ellipse 40% 28% at 84% 4%, rgba(56, 189, 248, 0.14), transparent 72%);
+    radial-gradient(ellipse 48% 34% at 20% 0%, rgba(127, 179, 184, 0.28), transparent 72%),
+    radial-gradient(ellipse 42% 30% at 84% 4%, rgba(46, 111, 115, 0.16), transparent 72%),
+    radial-gradient(ellipse 50% 34% at 50% 100%, rgba(198, 96, 31, 0.1), transparent 75%);
 }
 
 /* ============================================================================
@@ -234,13 +246,13 @@ code, pre, .font-mono {
   backdrop-filter: blur(18px) saturate(235%) contrast(1.08) brightness(1.14);
   -webkit-backdrop-filter: blur(18px) saturate(235%) contrast(1.08) brightness(1.14);
   box-shadow:
-    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.62),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.22),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.1),
-    0 22px 52px -12px rgba(0, 0, 0, 0.84),
-    0 4px 16px rgba(0, 0, 0, 0.42),
-    0 1px 0 0 rgba(200, 255, 0, 0.08);
+    inset 0 1.5px 0 0 rgba(234, 220, 200, 0.56),
+    inset 0 -1px 0 0 rgba(127, 179, 184, 0.16),
+    inset 1px 0 0 0 rgba(127, 179, 184, 0.24),
+    inset -1px 0 0 0 rgba(234, 220, 200, 0.12),
+    0 22px 52px -12px rgba(4, 8, 12, 0.86),
+    0 4px 16px rgba(4, 8, 12, 0.44),
+    0 1px 0 0 rgba(127, 179, 184, 0.12);
 }
 
 /* Specular top glass highlight arc for liquid curvature */
@@ -256,8 +268,8 @@ code, pre, .font-mono {
   z-index: 1;
   background: linear-gradient(
     to bottom,
-    rgba(255, 255, 255, 0.16),
-    rgba(255, 255, 255, 0.03) 55%,
+    rgba(234, 220, 200, 0.15),
+    rgba(127, 179, 184, 0.04) 55%,
     transparent
   );
 }
@@ -273,11 +285,11 @@ code, pre, .font-mono {
   z-index: 2;
   background: linear-gradient(
     130deg,
-    rgba(255, 255, 255, 0.52) 0%,
-    rgba(255, 255, 255, 0.06) 28%,
-    rgba(255, 255, 255, 0.04) 68%,
-    rgba(200, 255, 0, 0.24) 88%,
-    rgba(255, 255, 255, 0.36) 100%
+    rgba(234, 220, 200, 0.52) 0%,
+    rgba(127, 179, 184, 0.12) 28%,
+    rgba(46, 111, 115, 0.08) 68%,
+    rgba(198, 96, 31, 0.28) 88%,
+    rgba(127, 179, 184, 0.4) 100%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -301,8 +313,8 @@ code, pre, .font-mono {
   opacity: var(--glare, 0);
   background: radial-gradient(
     260px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(200, 255, 0, 0.06) 36%,
+    rgba(234, 220, 200, 0.16) 0%,
+    rgba(127, 179, 184, 0.08) 36%,
     transparent 72%
   );
   transition: opacity 0.32s var(--ease-out);
@@ -311,24 +323,24 @@ code, pre, .font-mono {
 :root[data-theme='light'] .lg-glass-pill {
   box-shadow:
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 0 rgba(9, 9, 11, 0.08),
-    0 14px 34px -12px rgba(9, 9, 11, 0.14),
-    0 2px 8px rgba(9, 9, 11, 0.05);
+    inset 0 -1px 0 0 rgba(15, 61, 62, 0.1),
+    0 14px 34px -12px rgba(10, 15, 20, 0.16),
+    0 2px 8px rgba(10, 15, 20, 0.06);
 }
 
 :root[data-theme='light'] .lg-glass-pill[data-scrolled='true'] {
   box-shadow:
     inset 0 1.5px 0 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 0 0 rgba(9, 9, 11, 0.12),
-    0 20px 44px -12px rgba(9, 9, 11, 0.2),
-    0 4px 12px rgba(9, 9, 11, 0.08);
+    inset 0 -1px 0 0 rgba(15, 61, 62, 0.14),
+    0 20px 44px -12px rgba(10, 15, 20, 0.22),
+    0 4px 12px rgba(10, 15, 20, 0.08);
 }
 
 :root[data-theme='light'] .lg-sheen {
   background: radial-gradient(
     260px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(200, 255, 0, 0.12) 38%,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(127, 179, 184, 0.16) 38%,
     transparent 72%
   );
 }
@@ -417,14 +429,14 @@ code, pre, .font-mono {
   bottom: 1px;
   height: 1.5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, rgba(200, 255, 0, 0.7), transparent);
-  opacity: 0.85;
+  background: linear-gradient(90deg, transparent, rgba(127, 179, 184, 0.85), transparent);
+  opacity: 0.9;
 }
 
 :root[data-theme='light'] .nav-active-lens {
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    0 3px 10px -2px rgba(9, 9, 11, 0.14);
+    0 3px 10px -2px rgba(10, 15, 20, 0.14);
 }
 
 .nav-item {
@@ -577,15 +589,15 @@ code, pre, .font-mono {
 }
 
 .id-card[aria-current='true'] {
-  border-color: rgba(200, 255, 0, 0.36);
-  background: color-mix(in oklab, var(--card-2) 72%, var(--card));
+  border-color: var(--accent-ring);
+  background: color-mix(in oklab, var(--card-2) 64%, var(--card));
   box-shadow:
-    0 1px 0 rgba(200, 255, 0, 0.1) inset,
-    0 16px 34px -16px rgba(0, 0, 0, 0.7);
+    0 1px 0 var(--accent-soft) inset,
+    0 16px 34px -16px rgba(4, 8, 12, 0.72);
 }
 
 :root[data-theme='light'] .id-card[aria-current='true'] {
-  border-color: rgba(74, 97, 0, 0.4);
+  border-color: rgba(15, 61, 62, 0.42);
 }
 
 .id-card[aria-current='true']::before {
@@ -605,7 +617,7 @@ code, pre, .font-mono {
   border-radius: 16px;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 14px 38px -18px rgba(0, 0, 0, 0.6);
+    0 14px 38px -18px rgba(4, 8, 12, 0.62);
 }
 
 .id-plate {
@@ -628,11 +640,11 @@ code, pre, .font-mono {
 }
 
 .pill-cta:hover {
-  filter: brightness(1.06);
+  filter: brightness(1.08);
   transform: translateY(-0.5px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 0 24px -4px rgba(200, 255, 0, 0.58);
+    inset 0 1px 0 rgba(234, 220, 200, 0.42),
+    0 0 24px -4px rgba(198, 96, 31, 0.6);
 }
 
 .pill-cta:active {
@@ -675,7 +687,7 @@ code, pre, .font-mono {
 .id-input:focus {
   outline: none;
   border-color: var(--rule-2);
-  box-shadow: 0 0 0 3px rgba(200, 255, 0, 0.14);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* ============================================================================
@@ -743,27 +755,27 @@ code, pre, .font-mono {
    DARK-NATIVE SEVERITY & ENDPOINT STATUS BADGES
    ============================================================================ */
 .badge-critical {
-  background: rgba(255, 106, 61, 0.14);
-  color: #ff7f57;
-  border: 1px solid rgba(255, 106, 61, 0.34);
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  border: 1px solid var(--hot-ring);
 }
 
 .badge-high {
-  background: rgba(245, 158, 11, 0.13);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.32);
+  background: rgba(217, 134, 48, 0.14);
+  color: #eab367;
+  border: 1px solid rgba(217, 134, 48, 0.34);
 }
 
 .badge-medium {
-  background: rgba(234, 179, 8, 0.12);
-  color: #fde047;
-  border: 1px solid rgba(234, 179, 8, 0.28);
+  background: rgba(234, 220, 200, 0.12);
+  color: #EADCC8;
+  border: 1px solid rgba(234, 220, 200, 0.28);
 }
 
 .badge-low {
-  background: rgba(56, 189, 248, 0.12);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(127, 179, 184, 0.14);
+  color: #7FB3B8;
+  border: 1px solid rgba(127, 179, 184, 0.32);
 }
 
 .badge-info {
@@ -773,9 +785,9 @@ code, pre, .font-mono {
 }
 
 .badge-lime {
-  background: rgba(200, 255, 0, 0.12);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(200, 255, 0, 0.32);
+  border: 1px solid var(--accent-ring);
 }
 
 .status-discovered {
@@ -785,21 +797,43 @@ code, pre, .font-mono {
 }
 
 .status-testing {
-  background: rgba(200, 255, 0, 0.12);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(200, 255, 0, 0.35);
+  border: 1px solid var(--accent-ring);
 }
 
 .status-tested {
-  background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.32);
+  background: rgba(46, 111, 115, 0.24);
+  color: #7FB3B8;
+  border: 1px solid rgba(127, 179, 184, 0.36);
 }
 
 .status-invalid {
-  background: rgba(255, 106, 61, 0.12);
-  color: #ff7f57;
-  border: 1px solid rgba(255, 106, 61, 0.3);
+  background: var(--hot-soft);
+  color: var(--hot-ink);
+  border: 1px solid var(--hot-ring);
+}
+
+:root[data-theme='light'] .badge-high {
+  color: #9A5512;
+}
+
+:root[data-theme='light'] .badge-medium {
+  background: rgba(198, 96, 31, 0.08);
+  color: #6B4D30;
+  border-color: rgba(198, 96, 31, 0.24);
+}
+
+:root[data-theme='light'] .badge-low {
+  background: rgba(46, 111, 115, 0.12);
+  color: #0F3D3E;
+  border-color: rgba(46, 111, 115, 0.3);
+}
+
+:root[data-theme='light'] .status-tested {
+  background: rgba(46, 111, 115, 0.14);
+  color: #0F3D3E;
+  border-color: rgba(46, 111, 115, 0.34);
 }
 
 /* Markdown Executive Summary Dark Prose */

@@ -29,10 +29,10 @@ export const RadarLogo: React.FC<{ className?: string; size?: number }> = ({ cla
       width="20"
       height="20"
       rx="6"
-      fill="rgba(200, 255, 0, 0.1)"
+      fill="rgba(127, 179, 184, 0.14)"
       stroke="var(--accent)"
       strokeWidth="1.5"
-      strokeOpacity="0.55"
+      strokeOpacity="0.6"
     />
     <path
       d="M12 6.5L16.8 8.7V12.2C16.8 15.2 14.7 17.7 12 18.5C9.3 17.7 7.2 15.2 7.2 12.2V8.7L12 6.5Z"
