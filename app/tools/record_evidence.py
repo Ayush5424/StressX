@@ -146,6 +146,21 @@ class RecordEvidenceTool(BaseTool):
         status = FindingStatus(status_str)
 
         # 4. Strict filter for previous observations: Guardrail blocks cannot be used as evidence!
+        SECURITY_AUDIT_TOOLS = (
+            "pressure_test",
+            "concurrency_test",
+            "test_idempotency",
+            "inject_failure",
+            "audit_access_control",
+            "test_input_boundaries",
+            "audit_jwt_session",
+            "scan_sensitive_data",
+            "probe_ssrf",
+            "audit_graphql_websocket",
+            "audit_frontend_assets",
+            "compare_responses",
+        )
+
         def is_valid_observation(o: Observation) -> bool:
             if not o.raw_data:
                 return False
@@ -156,15 +171,25 @@ class RecordEvidenceTool(BaseTool):
                 return False
             if "request" in r and "status_code" in r:
                 return True
-            if o.tool in ("pressure_test", "concurrency_test", "test_idempotency", "inject_failure", "audit_access_control", "test_input_boundaries"):
+            if o.tool in SECURITY_AUDIT_TOOLS:
                 return True
             return False
 
+        def endpoint_matches(obs: Observation) -> bool:
+            obs_target = obs.target or ""
+            return (endpoint in obs_target) or (obs_target in endpoint) or (obs_target == "")
+
         target_obs = None
+        # Prefer observations matching the endpoint that carry suggested findings or anomalies
         for obs in reversed(session.observations):
-            if is_valid_observation(obs):
-                obs_target = obs.target or ""
-                if (endpoint in obs_target) or (obs_target in endpoint) or (obs_target == ""):
+            if is_valid_observation(obs) and endpoint_matches(obs):
+                if obs.raw_data.get("findings_suggested"):
+                    target_obs = obs
+                    break
+
+        if not target_obs:
+            for obs in reversed(session.observations):
+                if is_valid_observation(obs) and endpoint_matches(obs):
                     target_obs = obs
                     break
 
@@ -261,6 +286,36 @@ class RecordEvidenceTool(BaseTool):
             evidence_items.append(evidence)
             session.add_evidence(evidence)
             curl_step = evidence.curl_command or ""
+        elif target_obs.tool in (
+            "audit_jwt_session",
+            "scan_sensitive_data",
+            "probe_ssrf",
+            "audit_graphql_websocket",
+            "audit_frontend_assets",
+            "compare_responses",
+        ):
+            resolved_url = session.target.resolve_url(endpoint)
+            ev_type_map = {
+                "audit_jwt_session": "JWT_SESSION_AUDIT",
+                "scan_sensitive_data": "SENSITIVE_DATA_SCAN",
+                "probe_ssrf": "SSRF_PROBE",
+                "audit_graphql_websocket": "GRAPHQL_WS_AUDIT",
+                "audit_frontend_assets": "FRONTEND_ASSET_AUDIT",
+                "compare_responses": "RESPONSE_DIFF_VERIFICATION",
+            }
+            evidence = Evidence(
+                evidence_type=ev_type_map.get(target_obs.tool, "SECURITY_EXPERIMENT"),
+                description=f"Empirical {target_obs.tool} evaluation on {endpoint}",
+                request_summary=f"{target_obs.tool} probe against {resolved_url}",
+                response_summary=target_obs.summary,
+                curl_command=f"curl -i '{resolved_url}'",
+                verified=True,
+                observed_behavior=target_obs.summary,
+                causal_chain=causal_chain,
+            )
+            evidence_items.append(evidence)
+            session.add_evidence(evidence)
+            curl_step = evidence.curl_command or ""
         elif "request" in matched_obs_raw and "status_code" in matched_obs_raw:
             req = matched_obs_raw["request"]
             req_url = req.get("url", endpoint)
@@ -302,7 +357,15 @@ class RecordEvidenceTool(BaseTool):
                     raw_data={"rejected": True, "reason": "normal_homepage_not_vulnerable"}
                 )
 
-        if target_obs.tool in ("audit_access_control", "test_input_boundaries"):
+        if target_obs.tool in (
+            "audit_access_control",
+            "test_input_boundaries",
+            "audit_jwt_session",
+            "scan_sensitive_data",
+            "probe_ssrf",
+            "audit_graphql_websocket",
+            "audit_frontend_assets",
+        ):
             if matched_obs_raw.get("findings_suggested"):
                 is_empirically_proven = True
             else:

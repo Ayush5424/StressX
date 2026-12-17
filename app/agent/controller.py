@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import json
 from typing import Callable, Optional, Any
@@ -119,11 +120,21 @@ class AgentController:
                 )
             else:
                 try:
-                    decision = self.model.generate_structured(
-                        prompt=state_prompt,
-                        response_schema=AgentDecision,
-                        system=SYSTEM_PROMPT
-                    )
+                    if hasattr(self.model, "decide_from_session"):
+                        decision = await asyncio.to_thread(
+                            self.model.decide_from_session,
+                            self.session,
+                            repetition_warning=self._repetition_warning,
+                            untested_endpoints=self.get_untested_endpoints(),
+                            executed_actions=self._executed_actions,
+                        )
+                    else:
+                        decision = await asyncio.to_thread(
+                            self.model.generate_structured,
+                            prompt=state_prompt,
+                            response_schema=AgentDecision,
+                            system=SYSTEM_PROMPT
+                        )
                 except Exception as e:
                     logger.error(f"Failed to generate structured decision at step {step_idx}: {e}")
                     self.session.context_data["error_message"] = str(e)
@@ -317,7 +328,13 @@ class AgentController:
             # 10. Early completion check: if surfaces evaluated and no hypotheses active
             untested_eps = self.get_untested_endpoints()
             active_hypos = [h for h in self.session.hypotheses if h.status in (HypothesisStatus.FORMULATED, HypothesisStatus.TESTING)]
-            if step_idx >= 5 and not untested_eps and not active_hypos and len(self._known_endpoints) > 0:
+            if (
+                step_idx >= 5
+                and not untested_eps
+                and not active_hypos
+                and len(self._known_endpoints) > 0
+                and self.session.current_phase != AuditPhase.EVIDENCE
+            ):
                 logger.info(f"Early completion for session {self.session.id}: all discovered surfaces tested and hypotheses resolved.")
                 self.session.complete(SessionStatus.COMPLETED)
                 break
@@ -593,7 +610,9 @@ class AgentController:
         active_eval_tools = (
             "send_http_request", "manage_test_session", "compare_responses",
             "inspect_http_response", "measure_baseline", "pressure_test", "concurrency_test",
-            "test_idempotency", "inject_failure"
+            "test_idempotency", "inject_failure", "audit_access_control",
+            "test_input_boundaries", "audit_jwt_session", "scan_sensitive_data",
+            "probe_ssrf", "audit_graphql_websocket", "audit_frontend_assets",
         )
         if tool in active_eval_tools:
             # Check for non-existent or disallowed routes (404/405)
@@ -637,13 +656,17 @@ class AgentController:
                 tool == "compare_responses"
                 and (raw.get("status_diff") or raw.get("body_diff_length", 0) > 0)
             )
-            has_idempotency_finding = bool(raw.get("findings_suggested"))
+            has_suggested_findings = bool(raw.get("findings_suggested"))
             has_resilience_anomaly = (
                 (tool in ("pressure_test", "concurrency_test") and (raw.get("degradation_detected") or raw.get("race_condition_detected") or raw.get("rate_limit_detected")))
-                or (tool in ("test_idempotency", "inject_failure", "audit_access_control", "test_input_boundaries") and has_idempotency_finding)
+                or (tool in (
+                    "test_idempotency", "inject_failure", "audit_access_control",
+                    "test_input_boundaries", "audit_jwt_session", "scan_sensitive_data",
+                    "probe_ssrf", "audit_graphql_websocket", "audit_frontend_assets",
+                ) and has_suggested_findings)
             )
 
-            has_genuine_anomaly = has_db_syntax or has_secret_leak or has_auth_anomaly or has_differential or has_resilience_anomaly
+            has_genuine_anomaly = has_db_syntax or has_secret_leak or has_auth_anomaly or has_differential or has_resilience_anomaly or has_suggested_findings
 
             # Stagnation tracking: Does this attempt provide new security evidence?
             if current_hypo:
@@ -698,7 +721,13 @@ class AgentController:
             category = FindingCategory.CONCURRENCY
         elif "idor" in action_lower or "authorization" in reasoning_lower or "horizontal" in reasoning_lower or "profile" in action_lower or "role" in action_lower or decision.tool == "audit_access_control":
             category = FindingCategory.AUTHORIZATION
-        elif "debug" in action_lower or "leak" in reasoning_lower or "credential" in reasoning_lower or "env" in action_lower or "diagnostics" in action_lower:
+        elif "jwt" in action_lower or "cookie" in action_lower or "cors" in action_lower or decision.tool == "audit_jwt_session":
+            category = FindingCategory.SESSION_TOKEN_ABUSE
+        elif "ssrf" in action_lower or "metadata" in reasoning_lower or decision.tool == "probe_ssrf":
+            category = FindingCategory.SSRF
+        elif "graphql" in action_lower or "websocket" in action_lower or decision.tool == "audit_graphql_websocket":
+            category = FindingCategory.API_SECURITY
+        elif "debug" in action_lower or "leak" in reasoning_lower or "credential" in reasoning_lower or "env" in action_lower or "diagnostics" in action_lower or decision.tool in ("scan_sensitive_data", "audit_frontend_assets"):
             category = FindingCategory.INFORMATION_DISCLOSURE
         elif "admin" in action_lower or "privilege" in reasoning_lower:
             category = FindingCategory.AUTHORIZATION

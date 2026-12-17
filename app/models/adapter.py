@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import time
 import logging
 from abc import ABC, abstractmethod
 from typing import Type, TypeVar, Optional, Any
@@ -137,6 +138,34 @@ class OllamaLocalModel(LocalModel):
         data = resp.json()
         return data.get("response", "").strip()
 
+    @staticmethod
+    def _normalize_decision_payload(parsed: dict[str, Any]) -> dict[str, Any]:
+        """Normalizes raw JSON model output into a valid AgentDecision-shaped dict."""
+        if "properties" in parsed and "tool" not in parsed:
+            logger.warning("Model produced JSON schema definition. Converting to initial recon decision.")
+            return {
+                "reasoning_summary": "Initial reconnaissance to discover target surface.",
+                "next_action": "Discover HTTP endpoints and exposed surface.",
+                "tool": "discover_http_surface",
+                "arguments": {"scan_depth": "standard"},
+            }
+
+        if "arguments" in parsed and isinstance(parsed["arguments"], str):
+            try:
+                parsed["arguments"] = json.loads(parsed["arguments"])
+            except Exception:
+                parsed["arguments"] = {}
+        elif "arguments" not in parsed or parsed.get("arguments") is None:
+            parsed["arguments"] = {}
+
+        if "tool" in parsed and isinstance(parsed["tool"], str):
+            clean_tool = parsed["tool"].strip().strip("\"'").replace("()", "")
+            if "." in clean_tool:
+                clean_tool = clean_tool.split(".")[-1]
+            parsed["tool"] = clean_tool
+
+        return parsed
+
     def generate_structured(self, prompt: str, response_schema: Type[T], system: Optional[str] = None) -> T:
         augmented_prompt = (
             f"{prompt}\n\n"
@@ -144,7 +173,10 @@ class OllamaLocalModel(LocalModel):
             f"You MUST respond with a JSON object containing your actual decision values (NOT a schema definition).\n"
             f"Required JSON structure:\n"
             f'{{\n  "reasoning_summary": "<your reasoning based on observations>",\n  "next_action": "<specific action to execute>",\n  "tool": "<tool_name>",\n  "arguments": {{}}\n}}\n\n'
-            f"Valid tools: discover_http_surface, send_http_request, inspect_http_response, manage_test_session, compare_responses, record_evidence, finish_audit.\n"
+            f"Valid tools: discover_http_surface, audit_access_control, audit_jwt_session, scan_sensitive_data, "
+            f"probe_ssrf, audit_graphql_websocket, audit_frontend_assets, test_input_boundaries, "
+            f"manage_test_session, send_http_request, compare_responses, test_idempotency, "
+            f"concurrency_test, pressure_test, measure_baseline, inject_failure, record_evidence, finish_audit.\n"
             f"Output raw JSON only. Do not include markdown fences, conversational text, or schema keys."
         )
 
@@ -185,33 +217,7 @@ class OllamaLocalModel(LocalModel):
         if not raw_text:
             raise OllamaAPIError(f"Ollama returned an empty response for model '{self.model_name}'")
 
-        parsed = self._extract_json(raw_text)
-
-        # Handle case where model outputs schema definition instead of instance
-        if "properties" in parsed and "tool" not in parsed:
-            logger.warning("Model produced JSON schema definition. Converting to initial recon decision.")
-            parsed = {
-                "reasoning_summary": "Initial reconnaissance to discover target surface.",
-                "next_action": "Discover HTTP endpoints and exposed surface.",
-                "tool": "discover_http_surface",
-                "arguments": {"scan_depth": "standard"}
-            }
-
-        # Normalize arguments
-        if "arguments" in parsed and isinstance(parsed["arguments"], str):
-            try:
-                parsed["arguments"] = json.loads(parsed["arguments"])
-            except Exception:
-                parsed["arguments"] = {}
-        elif "arguments" not in parsed or parsed.get("arguments") is None:
-            parsed["arguments"] = {}
-
-        # Sanitize tool name
-        if "tool" in parsed and isinstance(parsed["tool"], str):
-            clean_tool = parsed["tool"].strip().strip("\"'").replace("()", "")
-            if "." in clean_tool:
-                clean_tool = clean_tool.split(".")[-1]
-            parsed["tool"] = clean_tool
+        parsed = self._normalize_decision_payload(self._extract_json(raw_text))
 
         try:
             return response_schema.model_validate(parsed)
@@ -249,6 +255,37 @@ class CloudAPIModel(LocalModel):
             timeout=httpx.Timeout(self.timeout, connect=15.0)
         )
 
+    def _post_chat_completions(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Posts to /chat/completions with bounded retries and response_format fallback."""
+        current_payload = dict(payload)
+        last_error: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                resp = self.client.post("/chat/completions", json=current_payload, headers=self.headers)
+            except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout, httpx.ConnectError) as net_err:
+                last_error = net_err
+                if attempt < 2:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise RuntimeError(f"Cloud API request failed after retries: {net_err}") from net_err
+
+            if resp.status_code == 200:
+                return resp.json()
+
+            # Some OpenAI-compatible models reject response_format={"type": "json_object"}
+            if resp.status_code == 400 and "response_format" in current_payload:
+                logger.warning("Cloud API rejected response_format=json_object; retrying without response_format.")
+                current_payload.pop("response_format", None)
+                continue
+
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(0.75 * (attempt + 1))
+                continue
+
+            raise RuntimeError(f"Cloud API returned HTTP {resp.status_code}: {resp.text}")
+
+        raise RuntimeError(f"Cloud API request exhausted retries: {last_error}")
+
     def generate(self, prompt: str, system: Optional[str] = None) -> str:
         messages = []
         if system:
@@ -259,10 +296,7 @@ class CloudAPIModel(LocalModel):
             "model": self.model_name,
             "messages": messages
         }
-        resp = self.client.post("/chat/completions", json=payload, headers=self.headers)
-        if resp.status_code != 200:
-            raise RuntimeError(f"Cloud API returned HTTP {resp.status_code}: {resp.text}")
-        data = resp.json()
+        data = self._post_chat_completions(payload)
         return data["choices"][0]["message"]["content"].strip()
 
     def generate_structured(self, prompt: str, response_schema: Type[T], system: Optional[str] = None) -> T:
@@ -286,29 +320,9 @@ class CloudAPIModel(LocalModel):
             "response_format": {"type": "json_object"}
         }
 
-        resp = self.client.post("/chat/completions", json=payload, headers=self.headers)
-        if resp.status_code != 200:
-            raise RuntimeError(f"Cloud API returned HTTP {resp.status_code}: {resp.text}")
-
-        data = resp.json()
+        data = self._post_chat_completions(payload)
         raw_text = data["choices"][0]["message"]["content"].strip()
-        parsed = OllamaLocalModel._extract_json(raw_text)
-
-        # Sanitize tool name
-        if "tool" in parsed and isinstance(parsed["tool"], str):
-            clean_tool = parsed["tool"].strip().strip("\"'").replace("()", "")
-            if "." in clean_tool:
-                clean_tool = clean_tool.split(".")[-1]
-            parsed["tool"] = clean_tool
-
-        # Normalize arguments
-        if "arguments" in parsed and isinstance(parsed["arguments"], str):
-            try:
-                parsed["arguments"] = json.loads(parsed["arguments"])
-            except Exception:
-                parsed["arguments"] = {}
-        elif "arguments" not in parsed or parsed.get("arguments") is None:
-            parsed["arguments"] = {}
+        parsed = OllamaLocalModel._normalize_decision_payload(OllamaLocalModel._extract_json(raw_text))
 
         return response_schema.model_validate(parsed)
 
@@ -317,14 +331,18 @@ class CloudAPIModel(LocalModel):
 
 
 class AutonomousSecurityReasoningEngine(LocalModel):
-    """Local deterministic cognitive reasoning engine for autonomous security auditing.
-    
-    Used when local inference daemon is explicitly in fallback mode or for deterministic verification.
+    """Stateful, observation-driven deterministic reasoning engine for autonomous security auditing.
+
+    Operates without Ollama or external LLM APIs by inspecting discovered endpoints, HTTP methods,
+    inferred parameters, runtime observations, and tool-suggested findings to drive active testing
+    and empirical evidence collection.
     """
 
     def __init__(self, model_name: str = "stressx-reasoner-local"):
         self.model_name = model_name
         self._step_sequence = 0
+        self._attempted_evidence_keys: set[tuple[str, str]] = set()
+        self._compared_sql_paths: set[str] = set()
 
     def generate(self, prompt: str, system: Optional[str] = None) -> str:
         return f"Autonomous reasoning for: {prompt[:100]}"
@@ -332,16 +350,791 @@ class AutonomousSecurityReasoningEngine(LocalModel):
     def generate_structured(self, prompt: str, response_schema: Type[T], system: Optional[str] = None) -> T:
         if response_schema != AgentDecision:
             raise ValueError("AutonomousSecurityReasoningEngine supports AgentDecision schema")
-            
+
         decision = self._reason_next_action(prompt)
         return response_schema.model_validate(decision.model_dump())
 
+    @staticmethod
+    def _enum_str(val: Any, default: str) -> str:
+        if val is None:
+            return default
+        return str(val.value) if hasattr(val, "value") else str(val)
+
+    @staticmethod
+    def _fingerprint(tool: str, arguments: dict[str, Any]) -> str:
+        tool_clean = tool.strip().lower()
+        target_val = (
+            arguments.get("path")
+            or arguments.get("endpoint")
+            or arguments.get("url")
+            or arguments.get("target_endpoint")
+            or ""
+        )
+        target_norm = str(target_val).strip().lower()
+        method = str(arguments.get("method") or "GET").upper()
+        stable_args = {
+            k: v for k, v in sorted(arguments.items())
+            if k not in ("summary", "rationale", "reasoning", "description")
+        }
+        return f"{tool_clean}|{method}|{target_norm}|{json.dumps(stable_args, sort_keys=True)}"
+
+    @staticmethod
+    def _endpoint_priority(ep: str, method: str = "GET") -> int:
+        ep_l = ep.lower()
+        if any(k in ep_l for k in ("debug", "env", "config", "actuator", "diagnostics", ".env")):
+            return 100
+        if any(k in ep_l for k in ("admin", "system", "internal", "manage")):
+            return 90
+        if any(k in ep_l for k in ("auth", "login", "token", "session", "oauth")):
+            return 85
+        if any(k in ep_l for k in ("user", "profile", "account", "role", "me")):
+            return 80
+        if any(k in ep_l for k in ("order", "procurement", "invoice", "payment", "purchase", "contract", "transfer", "checkout")):
+            return 75
+        if any(k in ep_l for k in ("webhook", "callback", "fetch", "preview", "proxy", "import", "export", "report")):
+            return 70
+        if any(k in ep_l for k in ("search", "query", "filter", "find")):
+            return 65
+        if any(k in ep_l for k in ("graphql", "ws", "socket")):
+            return 60
+        if any(k in ep_l for k in ("worker", "task", "simulate", "failure", "fault")):
+            return 55
+        if method in ("POST", "PUT", "PATCH", "DELETE"):
+            return 50
+        if ep_l.startswith("/api"):
+            return 40
+        if any(k in ep_l for k in ("health", "status", "metrics", "info", "robots.txt", "favicon")):
+            return 10
+        if ep_l == "/":
+            return 5
+        return 30
+
+    @staticmethod
+    def _infer_param_for_endpoint(ep: str, interesting_params: list[str], purpose: str = "boundary") -> str:
+        ep_l = ep.lower()
+        if purpose == "ssrf":
+            for p in interesting_params:
+                if any(k in p.lower() for k in ("url", "uri", "webhook", "callback", "dest", "target", "link", "redirect", "src")):
+                    return p
+            if "webhook" in ep_l:
+                return "webhook_url"
+            if "callback" in ep_l:
+                return "callback_url"
+            return "url"
+
+        if purpose == "sqli":
+            for p in interesting_params:
+                if any(k in p.lower() for k in ("q", "query", "search", "filter", "keyword", "term", "name")):
+                    return p
+            return "q"
+
+        if any(k in ep_l for k in ("search", "query", "filter", "find")):
+            return "q"
+        if any(k in ep_l for k in ("export", "report", "batch")):
+            return "items"
+        if any(k in ep_l for k in ("order", "purchase", "procurement", "cart", "item", "product")):
+            for p in interesting_params:
+                if p.lower() in ("quantity", "amount", "count", "price", "qty"):
+                    return p
+            return "quantity"
+        if any(k in ep_l for k in ("payment", "invoice", "transfer", "checkout")):
+            return "amount"
+        if "{" in ep_l:
+            m = re.search(r"\{([^}]+)\}", ep)
+            if m:
+                return m.group(1)
+        return interesting_params[0] if interesting_params else "id"
+
+    def _is_finding_recorded_or_attempted(self, session: Any, title: str, endpoint: str) -> bool:
+        t_norm = title.strip().lower()
+        e_norm = endpoint.strip().lower()
+        if (t_norm, e_norm) in self._attempted_evidence_keys:
+            return True
+        for f in getattr(session, "findings", []):
+            ft = str(getattr(f, "title", "")).strip().lower()
+            fe = str(getattr(f, "affected_endpoint", "")).strip().lower()
+            if ft == t_norm and (fe == e_norm or e_norm in fe or fe in e_norm):
+                return True
+        return False
+
+    def _latest_obs_context(self, session: Any) -> str:
+        observations = getattr(session, "observations", [])
+        if not observations:
+            return "Audit initialized."
+        last = observations[-1]
+        return f"Last step ({last.tool} on {last.target}) observed: {last.summary[:160]}"
+
+    def _check_pending_evidence(self, session: Any) -> Optional[AgentDecision]:
+        """Inspects observations for unrecorded findings or confirmed anomalies."""
+        observations = getattr(session, "observations", [])
+
+        # 1. Record any findings_suggested produced by specialized security tools
+        for obs in observations:
+            raw = obs.raw_data or {}
+            suggested = raw.get("findings_suggested") or []
+            if not suggested:
+                continue
+            obs_endpoint = str(raw.get("endpoint") or raw.get("path") or obs.target or "/")
+            obs_chain = list(raw.get("causal_chain") or [])
+            for item in suggested:
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or "").strip()
+                if not title:
+                    continue
+                target_ep = str(item.get("endpoint") or obs_endpoint)
+                if self._is_finding_recorded_or_attempted(session, title, target_ep):
+                    continue
+
+                self._attempted_evidence_keys.add((title.strip().lower(), target_ep.strip().lower()))
+                chain = list(item.get("causal_chain") or obs_chain or list(obs.key_insights[:3]) or [obs.summary])
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"Tool '{obs.tool}' at step {obs.step} empirically identified '{title}' on {target_ep} "
+                        f"({obs.summary[:120]}). Solidifying verified runtime proof into an evidence record."
+                    ),
+                    next_action=f"Record verified finding '{title}' on {target_ep} via record_evidence.",
+                    tool="record_evidence",
+                    arguments={
+                        "title": title,
+                        "category": self._enum_str(item.get("category"), "API_SECURITY"),
+                        "finding_type": self._enum_str(item.get("finding_type"), "SECURITY_VULNERABILITY"),
+                        "severity": self._enum_str(item.get("severity"), "MEDIUM"),
+                        "confidence": self._enum_str(item.get("confidence"), "HIGH"),
+                        "endpoint": target_ep,
+                        "description": str(item.get("description") or obs.summary),
+                        "impact": str(item.get("impact") or "Security or resilience exposure verified during active probing."),
+                        "causal_chain": chain,
+                        "remediation": str(item.get("remediation") or "Enforce strict validation, access control, and hardening on the affected endpoint."),
+                    },
+                )
+
+        # 2. Check raw HTTP probes for SQL syntax errors -> verify via compare_responses -> record_evidence
+        for obs in observations:
+            raw = obs.raw_data or {}
+            if obs.tool == "send_http_request":
+                body_l = str(raw.get("body", "")).lower()
+                status_code = raw.get("status_code")
+                target_ep = str(obs.target or "/")
+                base_ep = target_ep.split("?")[0]
+                is_sqli_err = any(sig in body_l for sig in (
+                    "syntax error", "sqlite3", "psycopg2", "mysql", "operationalerror",
+                    "unclosed quotation mark", "sql syntax", "badsqlgrammar"
+                ))
+                if is_sqli_err and base_ep not in self._compared_sql_paths:
+                    param = "q"
+                    if "?" in target_ep and "=" in target_ep:
+                        param = target_ep.split("?", 1)[1].split("=", 1)[0] or "q"
+                    self._compared_sql_paths.add(base_ep)
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"Step {obs.step} probe on {target_ep} triggered a database SQL syntax exception (HTTP {status_code}). "
+                            f"Verifying query logic manipulation with boolean differential comparison."
+                        ),
+                        next_action=f"Compare baseline vs boolean SQL payload on {base_ep} via compare_responses.",
+                        tool="compare_responses",
+                        arguments={
+                            "baseline_path": f"{base_ep}?{param}=test",
+                            "attack_path": f"{base_ep}?{param}=test' OR '1'='1",
+                        },
+                    )
+
+                # Check for unauthenticated secret / env exposure
+                has_secret = (
+                    status_code == 200
+                    and any(sig in body_l for sig in ("secret_key", "db_password", "database_url", "aws_secret", "private_key", "jwt_secret"))
+                )
+                if has_secret:
+                    title = f"Unauthenticated Sensitive Configuration Exposure on {base_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, base_ep):
+                        self._attempted_evidence_keys.add((title.lower(), base_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"GET {base_ep} returned HTTP 200 containing sensitive configuration/credential keys in plaintext. "
+                                f"Recording confirmed Information Disclosure finding."
+                            ),
+                            next_action=f"Record verified secret disclosure finding on {base_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "INFORMATION_DISCLOSURE",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "CRITICAL",
+                                "confidence": "HIGH",
+                                "endpoint": base_ep,
+                                "description": f"Endpoint {base_ep} exposes sensitive configuration values and credentials without authentication.",
+                                "impact": "Unauthorized access to application secrets, database credentials, or signing keys.",
+                                "causal_chain": [
+                                    f"Requested {base_ep} without authorization",
+                                    "Received HTTP 200 JSON/text payload containing sensitive credential keys",
+                                ],
+                                "remediation": "Disable debug/environment endpoints in production and enforce strict role-based authentication.",
+                            },
+                        )
+
+            elif obs.tool == "compare_responses":
+                if raw.get("status_diff") or raw.get("body_diff_length", 0) > 0:
+                    target_ep = str(obs.target or "/").split("?")[0]
+                    title = f"SQL Injection in Query Parameter on {target_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, target_ep):
+                        self._attempted_evidence_keys.add((title.lower(), target_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Differential response comparison on {target_ep} confirmed query logic tampering "
+                                f"(body_diff_length={raw.get('body_diff_length', 0)}, status_diff={raw.get('status_diff')})."
+                            ),
+                            next_action=f"Record confirmed SQL Injection finding on {target_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "INJECTION",
+                                "finding_type": "SECURITY_VULNERABILITY",
+                                "severity": "HIGH",
+                                "confidence": "HIGH",
+                                "endpoint": target_ep,
+                                "description": f"Query parameter on {target_ep} exhibits SQL syntax faults and boolean differential behavior consistent with SQL injection.",
+                                "impact": "Unauthorized database read access, authentication bypass, or data extraction.",
+                                "causal_chain": [
+                                    f"Probed {target_ep} with SQL delimiter triggering database syntax error",
+                                    "Confirmed query logic divergence via compare_responses boolean differential",
+                                ],
+                                "remediation": "Replace string-concatenated SQL with parameterized queries or prepared statements.",
+                            },
+                        )
+
+            elif obs.tool == "pressure_test":
+                status_dist = raw.get("status_distribution") or {}
+                real_codes = [str(k) for k in status_dist.keys() if str(k) != "0"]
+                peak_rate = raw.get("peak_rate", 0) or 0
+                target_ep = str(obs.target or "/").split("?")[0]
+                is_sensitive_rate_route = any(k in target_ep.lower() for k in ("auth", "login", "token", "register", "password", "search"))
+                if real_codes and not raw.get("rate_limit_detected") and peak_rate >= 10 and is_sensitive_rate_route:
+                    title = f"Absence of Rate Limiting Backpressure on {target_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, target_ep):
+                        self._attempted_evidence_keys.add((title.lower(), target_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Controlled pressure test on {target_ep} escalated to {peak_rate} req/s "
+                                f"with status distribution {status_dist} and zero HTTP 429 throttling responses."
+                            ),
+                            next_action=f"Record verified missing rate-limiting finding on {target_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "RATE_LIMITING",
+                                "finding_type": "SYSTEM_DESIGN_FAILURE",
+                                "severity": "MEDIUM",
+                                "confidence": "HIGH",
+                                "endpoint": target_ep,
+                                "description": f"Endpoint {target_ep} sustained {peak_rate} req/s without enforcing HTTP 429 throttling or adaptive backpressure.",
+                                "impact": "Exposes sensitive authentication or query surfaces to brute-force, credential stuffing, and resource abuse.",
+                                "causal_chain": [
+                                    f"Executed adaptive pressure test on {target_ep} up to {peak_rate} req/s",
+                                    f"Observed status distribution {status_dist} with 0 throttling responses",
+                                ],
+                                "remediation": "Enforce token-bucket or sliding-window rate limiting with HTTP 429 responses on sensitive routes.",
+                            },
+                        )
+
+            elif obs.tool == "concurrency_test":
+                if raw.get("race_condition_detected") or raw.get("db_lock_detected") or raw.get("concurrency_5xx"):
+                    target_ep = str(obs.target or "/").split("?")[0]
+                    title = f"Concurrency Contention / Race Failure on {target_ep}"
+                    if not self._is_finding_recorded_or_attempted(session, title, target_ep):
+                        self._attempted_evidence_keys.add((title.lower(), target_ep.lower()))
+                        return AgentDecision(
+                            reasoning_summary=(
+                                f"Concurrent dispatch test on {target_ep} observed contention/failure: {obs.summary}."
+                            ),
+                            next_action=f"Record concurrency resilience finding on {target_ep}.",
+                            tool="record_evidence",
+                            arguments={
+                                "title": title,
+                                "category": "CONCURRENCY",
+                                "finding_type": "RESILIENCE_FAILURE",
+                                "severity": "MEDIUM",
+                                "confidence": "HIGH",
+                                "endpoint": target_ep,
+                                "description": f"Simultaneous requests to {target_ep} triggered unhandled errors, lock contention, or state divergence.",
+                                "impact": "Potential race-condition abuse, duplicate state writes, or service degradation under concurrent load.",
+                                "causal_chain": [
+                                    f"Dispatched concurrent workers against {target_ep}",
+                                    obs.summary,
+                                ],
+                                "remediation": "Use atomic database transactions, optimistic/pessimistic locking, and idempotency keys.",
+                            },
+                        )
+
+        return None
+
+    def _decide_benchmark_action(self, session: Any, discovered_eps: list[str], executed: dict[str, str]) -> AgentDecision:
+        """Runs a clean state-aware attack sequence for the built-in vulnerable benchmark target."""
+        is_v1 = any("/api/v1" in e for e in discovered_eps)
+        debug_path = "/api/v1/debug/env" if is_v1 else "/api/debug/config"
+        search_path = "/api/v1/search" if is_v1 else "/api/search"
+        user_test_path = "/api/v1/users/user_102/profile" if is_v1 else "/api/users/2"
+        user_endpoint = "/api/v1/users/{user_id}/profile" if is_v1 else "/api/users/{user_id}"
+        auth_endpoint = "/api/v1/auth/login" if is_v1 else "/api/auth/login"
+
+        def done(tool: str, args: dict[str, Any]) -> bool:
+            return self._fingerprint(tool, args) in executed
+
+        debug_args = {"method": "GET", "path": debug_path}
+        if not done("send_http_request", debug_args):
+            return AgentDecision(
+                reasoning_summary=f"Recon discovered sensitive route {debug_path}. Probing for unauthenticated configuration leakage.",
+                next_action=f"Send GET request to {debug_path} without credentials.",
+                tool="send_http_request",
+                arguments=debug_args,
+            )
+
+        base_args = {"method": "GET", "path": f"{search_path}?q=test", "sample_count": 5}
+        if not done("measure_baseline", base_args):
+            return AgentDecision(
+                reasoning_summary=f"Endpoint {search_path} accepts query input. Measuring baseline latency and response profile before injection testing.",
+                next_action=f"Measure baseline on {search_path}?q=test.",
+                tool="measure_baseline",
+                arguments=base_args,
+            )
+
+        sqli_args = {"method": "GET", "path": f"{search_path}?q='"}
+        if not done("send_http_request", sqli_args):
+            return AgentDecision(
+                reasoning_summary=f"Baseline captured on {search_path}. Injecting single-quote delimiter to test for unescaped SQL syntax faults.",
+                next_action=f"Send SQL syntax probe q=' to {search_path}.",
+                tool="send_http_request",
+                arguments=sqli_args,
+            )
+
+        if not session.context_data.get("active_token") and not any(o.tool == "manage_test_session" for o in session.observations):
+            return AgentDecision(
+                reasoning_summary=f"Observed user profile surface {user_endpoint}. Authenticating as low-privilege user alice to test horizontal authorization boundaries.",
+                next_action="Authenticate as alice via manage_test_session.",
+                tool="manage_test_session",
+                arguments={"action": "login", "username": "alice", "password": "password123", "login_endpoint": auth_endpoint},
+            )
+
+        idor_args = {"method": "GET", "path": user_test_path}
+        if not done("send_http_request", idor_args):
+            return AgentDecision(
+                reasoning_summary=f"Authenticated as alice. Testing horizontal IDOR/BOLA boundary by requesting {user_test_path}.",
+                next_action=f"Request {user_test_path} using alice's token.",
+                tool="send_http_request",
+                arguments=idor_args,
+            )
+
+        if session.context_data.get("active_token"):
+            idor_title = "Broken Object Level Authorization (IDOR) on User Profiles"
+            idor_obs = next((o for o in session.observations if o.tool == "send_http_request" and user_test_path in (o.target or "")), None)
+            if idor_obs and (idor_obs.raw_data or {}).get("status_code") == 200 and not self._is_finding_recorded_or_attempted(session, idor_title, user_endpoint):
+                self._attempted_evidence_keys.add((idor_title.lower(), user_endpoint.lower()))
+                return AgentDecision(
+                    reasoning_summary=f"Authenticated user alice retrieved victim profile at {user_test_path} (HTTP 200). Recording confirmed IDOR vulnerability.",
+                    next_action="Record confirmed IDOR finding via record_evidence.",
+                    tool="record_evidence",
+                    arguments={
+                        "title": idor_title,
+                        "category": "AUTHORIZATION",
+                        "finding_type": "SECURITY_VULNERABILITY",
+                        "severity": "HIGH",
+                        "confidence": "HIGH",
+                        "endpoint": user_endpoint,
+                        "description": "User profile endpoint returns another user's private profile without verifying resource ownership.",
+                        "impact": "Horizontal privilege escalation allowing authenticated users to extract confidential PII of other users.",
+                        "causal_chain": [
+                            "Authenticated as alice",
+                            f"Requested {user_test_path} with alice's bearer token",
+                            "Server returned victim profile data with HTTP 200",
+                        ],
+                        "remediation": "Enforce object-level ownership checks comparing the authenticated subject against the requested user_id.",
+                    },
+                )
+
+        press_args = {
+            "method": "POST",
+            "path": auth_endpoint,
+            "headers": {"Content-Type": "application/json"},
+            "body": '{"username": "testuser", "password": "wrongpassword"}',
+            "initial_rate": 5,
+            "max_rate": 20,
+            "concurrency": 3,
+        }
+        if not done("pressure_test", press_args):
+            return AgentDecision(
+                reasoning_summary=f"Testing rate limiting and adaptive backpressure resilience on {auth_endpoint}.",
+                next_action=f"Run pressure_test on {auth_endpoint}.",
+                tool="pressure_test",
+                arguments=press_args,
+            )
+
+        conc_args = {"method": "GET", "path": f"{search_path}?q=test", "concurrency_level": 5}
+        if not done("concurrency_test", conc_args):
+            return AgentDecision(
+                reasoning_summary=f"Evaluating concurrency stability and lock contention on {search_path}.",
+                next_action=f"Run concurrency_test on {search_path}.",
+                tool="concurrency_test",
+                arguments=conc_args,
+            )
+
+        return AgentDecision(
+            reasoning_summary="All benchmark security and resilience hypotheses evaluated and empirically verified. Concluding audit.",
+            next_action="Finalize audit session.",
+            tool="finish_audit",
+            arguments={"summary": f"Benchmark security audit completed with {len(session.findings)} confirmed finding(s)."},
+        )
+
+    def decide_from_session(
+        self,
+        session: Any,
+        repetition_warning: Optional[str] = None,
+        untested_endpoints: Optional[list[str]] = None,
+        executed_actions: Optional[dict[str, str]] = None,
+    ) -> AgentDecision:
+        """Selects the next security experiment using full session state, observations, and endpoint metadata."""
+        self._step_sequence += 1
+        executed = executed_actions or {}
+        observations = getattr(session, "observations", [])
+
+        # 1. Abort early if target is completely unreachable (only connection errors, no HTTP status received)
+        if observations:
+            last_obs = observations[-1]
+            last_err = str((last_obs.raw_data or {}).get("error", "")) + " " + str(last_obs.summary)
+            any_http_ok = any(
+                (o.raw_data or {}).get("status_code") not in (None, 0)
+                or bool((o.raw_data or {}).get("endpoints"))
+                for o in observations
+            )
+            if not any_http_ok and any(m in last_err for m in ("ConnectError", "All connection attempts failed", "Connection refused")):
+                return AgentDecision(
+                    reasoning_summary="Target application is unreachable (connection error across probes). Concluding audit to avoid false positives.",
+                    next_action="Conclude autonomous audit due to unreachable target.",
+                    tool="finish_audit",
+                    arguments={"summary": "Target application is unreachable. Audit concluded."},
+                )
+
+        # 2. Step 1 / Surface discovery
+        discovered_eps: list[str] = list(session.context_data.get("discovered_endpoints", []))
+        if not discovered_eps:
+            return AgentDecision(
+                reasoning_summary="No endpoints mapped yet. Initiating active reconnaissance to discover HTTP routes, OpenAPI specs, and parameters.",
+                next_action="Enumerate endpoints, methods, and API definitions via discover_http_surface.",
+                tool="discover_http_surface",
+                arguments={"scan_depth": "standard"},
+            )
+
+        # 3. Budget limit check
+        if session.step_count >= session.max_steps:
+            return AgentDecision(
+                reasoning_summary=f"Step budget ({session.max_steps}) reached after testing {len(discovered_eps)} discovered endpoint(s). Compiling final report.",
+                next_action="Conclude autonomous audit session.",
+                tool="finish_audit",
+                arguments={
+                    "summary": (
+                        f"Audit completed across {len(discovered_eps)} discovered endpoint(s) "
+                        f"with {len(session.findings)} finding(s) recorded."
+                    )
+                },
+            )
+
+        # 4. Priority 1: Immediately verify or record any findings/anomalies from prior steps
+        pending_decision = self._check_pending_evidence(session)
+        if pending_decision:
+            return pending_decision
+
+        # 5. Benchmark target fast-path if built-in benchmark surface is present
+        has_debug_env = any(e in ("/api/v1/debug/env", "/debug/env", "/api/debug/config") for e in discovered_eps)
+        has_search = any(e in ("/api/v1/search", "/api/search") for e in discovered_eps)
+        has_user_profile = any(e in ("/api/v1/users/{user_id}/profile", "/api/users/{user_id}", "/api/v1/users") for e in discovered_eps)
+        if has_debug_env and has_search and has_user_profile:
+            return self._decide_benchmark_action(session, discovered_eps, executed)
+
+        # 6. Dynamic state-driven planning for any live application
+        bad_paths = set(session.context_data.get("disallowed_or_404_paths", []))
+        endpoint_methods: dict[str, str] = session.context_data.get("endpoint_methods", {})
+        interesting_params: list[str] = list(session.context_data.get("interesting_parameters", []))
+        prior_ctx = self._latest_obs_context(session)
+
+        def already_ran(tool_name: str, args: dict[str, Any]) -> bool:
+            if self._fingerprint(tool_name, args) in executed:
+                return True
+            target_ep = str(args.get("endpoint") or args.get("path") or "").strip().lower()
+            for o in observations:
+                if o.tool == tool_name and str(o.target or "").strip().lower() == target_ep:
+                    return True
+            return False
+
+        # 6a. Authenticate if a login endpoint was discovered and we haven't attempted login yet
+        login_eps = [ep for ep in discovered_eps if ep not in bad_paths and any(k in ep.lower() for k in ("/login", "/signin", "/auth/token"))]
+        if login_eps and not session.context_data.get("active_token") and not any(o.tool == "manage_test_session" for o in observations):
+            login_ep = login_eps[0]
+            login_args = {"action": "login", "username": "alice", "password": "password123", "login_endpoint": login_ep}
+            if not already_ran("manage_test_session", login_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Detected authentication endpoint {login_ep}; attempting session acquisition "
+                        f"to enable authenticated BOLA/IDOR and JWT security checks."
+                    ),
+                    next_action=f"Attempt authentication on {login_ep} via manage_test_session.",
+                    tool="manage_test_session",
+                    arguments=login_args,
+                )
+
+        # 6b. Global client asset & debug path audits (run once early)
+        fe_args = {"path": "/"}
+        if "/" in discovered_eps and not already_ran("audit_frontend_assets", fe_args):
+            return AgentDecision(
+                reasoning_summary=(
+                    f"{prior_ctx} Auditing root HTML, linked JavaScript bundles, and source maps (.js.map) "
+                    f"for hardcoded API keys, JWTs, or leaked environment config."
+                ),
+                next_action="Inspect client-side HTML/JS bundles and source maps via audit_frontend_assets.",
+                tool="audit_frontend_assets",
+                arguments=fe_args,
+            )
+
+        debug_scan_args = {"endpoint": "/", "probe_debug_paths": True}
+        if not any(o.tool == "scan_sensitive_data" and (o.raw_data or {}).get("paths_scanned") and "/.env" in (o.raw_data or {}).get("paths_scanned", {}) for o in observations):
+            if not already_ran("scan_sensitive_data", debug_scan_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Probing common sensitive/debug paths (/.env, /actuator/env, /debug/vars, /api/config) "
+                        f"for exposed credentials, internal IPs, or stack traces."
+                    ),
+                    next_action="Scan root and common debug paths via scan_sensitive_data.",
+                    tool="scan_sensitive_data",
+                    arguments=debug_scan_args,
+                )
+
+        gql_ws_eps = [ep for ep in discovered_eps if any(k in ep.lower() for k in ("graphql", "/ws", "socket"))]
+        if (gql_ws_eps or session.max_steps >= 14) and not any(o.tool == "audit_graphql_websocket" for o in observations):
+            gql_args: dict[str, Any] = {"target_type": "auto"}
+            if gql_ws_eps:
+                gql_args["endpoint"] = gql_ws_eps[0]
+            if not already_ran("audit_graphql_websocket", gql_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Checking GraphQL (introspection, depth, batching) and WebSocket "
+                        f"(CSWSH origin validation) surfaces."
+                    ),
+                    next_action="Audit GraphQL and WebSocket attack surfaces via audit_graphql_websocket.",
+                    tool="audit_graphql_websocket",
+                    arguments=gql_args,
+                )
+
+        # 6c. Prioritize all valid discovered endpoints for targeted multi-vector testing
+        valid_eps = [ep for ep in discovered_eps if ep not in bad_paths]
+        ranked_eps = sorted(
+            valid_eps,
+            key=lambda e: self._endpoint_priority(e, endpoint_methods.get(e, "GET").upper()),
+            reverse=True,
+        )
+
+        # Phase A: Security-first pass across all non-trivial endpoints (Access Control, Secrets, JWT/CORS, SSRF, Injection, Boundaries)
+        jwt_audited = any(o.tool == "audit_jwt_session" for o in observations)
+        for ep in ranked_eps:
+            ep_l = ep.lower()
+            method = endpoint_methods.get(ep, "GET").upper()
+            is_trivial = ep == "/" or any(k in ep_l for k in ("/health", "/metrics", "/robots.txt", "/favicon", "/docs", "/openapi.json", "/swagger.json"))
+            if is_trivial:
+                continue
+
+            # 1. Access control (unauth exposure, IDOR/BOLA, header privilege escalation)
+            ac_args = {"endpoint": ep, "method": method}
+            if not already_ran("audit_access_control", ac_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Evaluating authorization boundaries (unauthenticated access, IDOR/BOLA, "
+                        f"and X-Role/X-Forwarded-For header privilege escalation) on {method} {ep}."
+                    ),
+                    next_action=f"Run audit_access_control on {method} {ep}.",
+                    tool="audit_access_control",
+                    arguments=ac_args,
+                )
+
+            # 2. JWT, cookie flags & CORS posture (on auth/user endpoints and first API endpoint)
+            if not jwt_audited or any(k in ep_l for k in ("auth", "login", "user", "profile", "me", "session")):
+                jwt_args = {"endpoint": ep, "method": method}
+                if not already_ran("audit_jwt_session", jwt_args):
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"{prior_ctx} Auditing JWT signature enforcement (alg:none, weak HMAC), "
+                            f"session cookie security flags, and CORS origin reflection on {method} {ep}."
+                        ),
+                        next_action=f"Run audit_jwt_session on {method} {ep}.",
+                        tool="audit_jwt_session",
+                        arguments=jwt_args,
+                    )
+
+            # 3. Sensitive data & stack trace scan on this endpoint
+            scan_method = method if method in ("GET", "POST") else "GET"
+            scan_args = {"endpoint": ep, "method": scan_method}
+            if not already_ran("scan_sensitive_data", scan_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Inspecting {scan_method} {ep} responses for leaked secrets, DB URIs, "
+                        f"private IPs, plaintext passwords, or verbose stack traces."
+                    ),
+                    next_action=f"Run scan_sensitive_data on {scan_method} {ep}.",
+                    tool="scan_sensitive_data",
+                    arguments=scan_args,
+                )
+
+            # 4. SSRF probe if endpoint or parameters accept URLs/webhooks/exports
+            has_url_hint = any(k in ep_l for k in ("url", "webhook", "callback", "fetch", "preview", "proxy", "import", "redirect")) or any(
+                any(k in p.lower() for k in ("url", "uri", "webhook", "callback", "dest", "target"))
+                for p in interesting_params
+            )
+            if has_url_hint:
+                ssrf_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="ssrf")
+                ssrf_method = method if method in ("GET", "POST", "PUT") else "POST"
+                ssrf_loc = "query" if ssrf_method == "GET" else "body_json"
+                ssrf_args = {
+                    "endpoint": ep,
+                    "parameter_name": ssrf_param,
+                    "method": ssrf_method,
+                    "param_location": ssrf_loc,
+                }
+                if not already_ran("probe_ssrf", ssrf_args):
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"{prior_ctx} Surface {ssrf_method} {ep} may process external URLs via parameter '{ssrf_param}'. "
+                            f"Probing cloud metadata (169.254.169.254) and loopback bypasses for SSRF."
+                        ),
+                        next_action=f"Run probe_ssrf on {ssrf_method} {ep} (parameter '{ssrf_param}').",
+                        tool="probe_ssrf",
+                        arguments=ssrf_args,
+                    )
+
+            # 5. SQLi delimiter probe for search/query endpoints
+            if any(k in ep_l for k in ("search", "query", "filter", "find")):
+                q_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="sqli")
+                sqli_args = {"method": "GET", "path": f"{ep}?{q_param}='"}
+                if not already_ran("send_http_request", sqli_args):
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"{prior_ctx} Search/query route {ep} accepts user filter '{q_param}'. "
+                            f"Injecting single-quote delimiter to detect unescaped SQL syntax exceptions."
+                        ),
+                        next_action=f"Send SQL delimiter probe GET {ep}?{q_param}='.",
+                        tool="send_http_request",
+                        arguments=sqli_args,
+                    )
+
+            # 6. Input boundary & type confusion fuzzing
+            boundary_param = self._infer_param_for_endpoint(ep, interesting_params, purpose="boundary")
+            boundary_method = method if method in ("GET", "POST", "PUT", "DELETE", "PATCH") else "GET"
+            boundary_args = {"endpoint": ep, "method": boundary_method, "parameter_name": boundary_param}
+            if not already_ran("test_input_boundaries", boundary_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Fuzzing input validation boundaries, negative values, and type confusion "
+                        f"for parameter '{boundary_param}' on {boundary_method} {ep}."
+                    ),
+                    next_action=f"Run test_input_boundaries on {boundary_method} {ep} ({boundary_param}).",
+                    tool="test_input_boundaries",
+                    arguments=boundary_args,
+                )
+
+            # 7. Idempotency replay for mutating routes
+            if method in ("POST", "PUT", "PATCH", "DELETE") and not any(k in ep_l for k in ("login", "signin", "auth/token")):
+                idemp_args = {
+                    "path": ep,
+                    "method": method,
+                    "body": '{"payload": "stressx_idempotency_probe"}',
+                    "idempotency_header": "Idempotency-Key",
+                    "scenario": "sequential_replay",
+                    "replay_count": 2,
+                }
+                if not already_ran("test_idempotency", idemp_args):
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"{prior_ctx} Mutating endpoint {method} {ep} handles state changes. "
+                            f"Testing sequential Idempotency-Key replay for duplicate operations or unhandled 500s."
+                        ),
+                        next_action=f"Run test_idempotency on {method} {ep}.",
+                        tool="test_idempotency",
+                        arguments=idemp_args,
+                    )
+
+            # 8. Fault injection if simulation/worker control route
+            if any(k in ep_l for k in ("worker", "simulate", "failure", "fault", "chaos")):
+                inj_args = {"path": ep, "method": method if method in ("POST", "PUT", "GET") else "POST"}
+                if not already_ran("inject_failure", inj_args):
+                    return AgentDecision(
+                        reasoning_summary=(
+                            f"{prior_ctx} Detected simulation/worker control route {ep}. "
+                            f"Evaluating resilience degradation and recovery behavior."
+                        ),
+                        next_action=f"Run inject_failure against {ep}.",
+                        tool="inject_failure",
+                        arguments=inj_args,
+                    )
+
+        # Phase B: Quantitative Resilience, Concurrency & Rate-Limiting on top-priority functional endpoints
+        resilience_candidates = [
+            ep for ep in ranked_eps
+            if not any(k in ep.lower() for k in ("/health", "/metrics", "/robots.txt", "/favicon", "/docs", "/openapi.json", "/swagger.json"))
+        ] or ranked_eps
+
+        for ep in resilience_candidates[:3]:
+            method = endpoint_methods.get(ep, "GET").upper()
+            base_args = {"path": ep, "method": method, "sample_count": 5}
+            if not already_ran("measure_baseline", base_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Functional security probes complete on {ep}. "
+                        f"Establishing quantitative latency and status baseline before concurrency/load stress."
+                    ),
+                    next_action=f"Run measure_baseline on {method} {ep}.",
+                    tool="measure_baseline",
+                    arguments=base_args,
+                )
+
+            conc_args = {"path": ep, "method": method, "concurrency_level": 5}
+            if not already_ran("concurrency_test", conc_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Baseline established on {ep}. Dispatching 5 simultaneous workers "
+                        f"to detect race conditions, lock contention, or pool exhaustion."
+                    ),
+                    next_action=f"Run concurrency_test on {method} {ep}.",
+                    tool="concurrency_test",
+                    arguments=conc_args,
+                )
+
+            press_args = {"path": ep, "method": method, "initial_rate": 5, "max_rate": 20, "concurrency": 3}
+            if not already_ran("pressure_test", press_args):
+                return AgentDecision(
+                    reasoning_summary=(
+                        f"{prior_ctx} Running adaptive pressure escalation (5->20 req/s) on {method} {ep} "
+                        f"to verify rate-limiting (HTTP 429) and backpressure recovery."
+                    ),
+                    next_action=f"Run pressure_test on {method} {ep}.",
+                    tool="pressure_test",
+                    arguments=press_args,
+                )
+
+        # 7. All planned attack vectors across all discovered endpoints completed cleanly
+        return AgentDecision(
+            reasoning_summary=(
+                f"Completed multi-vector security and resilience audit across {len(valid_eps)} valid discovered endpoint(s) "
+                f"({len(session.findings)} finding(s) empirically verified). Concluding session."
+            ),
+            next_action="Finalize audit session and persist verified report dossier.",
+            tool="finish_audit",
+            arguments={
+                "summary": (
+                    f"Autonomous audit completed across {len(valid_eps)} discovered endpoint(s). "
+                    f"Recorded {len(session.findings)} verified finding(s)."
+                )
+            },
+        )
+
     def _reason_next_action(self, prompt_context: str) -> AgentDecision:
-        """Parses current audit state context and synthesizes next attack decision."""
+        """Fallback prompt-parsing entry point when invoked standalone without a live AuditSession."""
         self._step_sequence += 1
         seq = self._step_sequence
 
-        # Abort if target is completely unreachable to prevent false-positive hallucinated findings
         if "ConnectError" in prompt_context or "All connection attempts failed" in prompt_context or "Connection refused" in prompt_context:
             return AgentDecision(
                 reasoning_summary="Target application is unreachable (ConnectError). Concluding audit early to avoid false positive findings.",
@@ -350,214 +1143,29 @@ class AutonomousSecurityReasoningEngine(LocalModel):
                 arguments={"summary": "Target application is unreachable. Audit concluded."}
             )
 
-        # Extract discovered endpoints specifically from the Discovered Endpoints section
-        discovered_eps = []
+        discovered_eps: list[str] = []
+        endpoint_methods: dict[str, str] = {}
         if "Discovered Endpoints & Methods" in prompt_context:
-            disc_sec = prompt_context.split("Discovered Endpoints & Methods")[1].split("CURRENT ACTIVE HYPOTHESIS")[0]
-            # Match tokens starting with / like /api/contracts, /debug/env, /health, /api/v1/search
-            for ep in re.findall(r"(/(?:[a-zA-Z0-9_\-\.\/\{\}]+)?)", disc_sec):
-                clean_ep = ep.split("?")[0].rstrip(",. \r\n")
-                if clean_ep and clean_ep not in discovered_eps:
-                    discovered_eps.append(clean_ep)
+            disc_sec = prompt_context.split("Discovered Endpoints & Methods", 1)[1].split("CURRENT ACTIVE HYPOTHESIS", 1)[0]
+            for m_ep in re.findall(r"(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(/[a-zA-Z0-9_\-\./\{\}]*)", disc_sec):
+                meth, ep = m_ep[0].upper(), m_ep[1].split("?")[0].rstrip(",") or "/"
+                if ep not in discovered_eps:
+                    discovered_eps.append(ep)
+                    endpoint_methods[ep] = meth
+            if not discovered_eps:
+                for ep in re.findall(r"(/(?:[a-zA-Z0-9_\-\./\{\}]+)?)", disc_sec):
+                    clean_ep = ep.split("?")[0].rstrip(",. \r\n")
+                    if clean_ep and clean_ep not in discovered_eps:
+                        discovered_eps.append(clean_ep)
 
-        # Fallback regex if empty
         if not discovered_eps:
-            for line in prompt_context.splitlines():
-                line_str = line.strip()
-                if line_str.startswith("- Path:") or line_str.startswith("- /") or "Path:" in line_str:
-                    m = re.search(r"(/[a-zA-Z0-9_\-\./]+)", line_str)
-                    if m and m.group(1) not in discovered_eps:
-                        discovered_eps.append(m.group(1))
+            return AgentDecision(
+                reasoning_summary="No discovered endpoints present in session state. Initiating active HTTP surface discovery.",
+                next_action="Enumerate endpoints, methods, and API definitions via discover_http_surface.",
+                tool="discover_http_surface",
+                arguments={"scan_depth": "standard"}
+            )
 
-        # Check specifically whether the target application has the built-in vulnerable benchmark routes
-        # Only true if the route appears in the DISCOVERED surface, never from prompt tool definitions!
-        has_debug_env = any(e in ("/api/v1/debug/env", "/debug/env", "/api/debug/config") for e in discovered_eps)
-        has_search = any(e in ("/api/v1/search", "/api/search") for e in discovered_eps)
-        has_user_profile = any(e in ("/api/v1/users/{user_id}/profile", "/api/users/{user_id}", "/api/v1/users") for e in discovered_eps)
-
-        is_benchmark_target = has_debug_env and has_search and has_user_profile
-        is_v1 = any("/api/v1" in e for e in discovered_eps)
-        debug_path = "/api/v1/debug/env" if is_v1 else "/api/debug/config"
-        search_path = "/api/v1/search" if is_v1 else "/api/search"
-        user_test_path = "/api/v1/users/user_102/profile" if is_v1 else "/api/users/2"
-        user_endpoint = "/api/v1/users/{user_id}/profile" if is_v1 else "/api/users/{user_id}"
-        auth_endpoint = "/api/v1/auth/login" if is_v1 else "/api/auth/login"
-
-        if is_benchmark_target:
-            if seq == 1:
-                return AgentDecision(
-                    reasoning_summary="Audit session initialized. Beginning active reconnaissance to map HTTP attack surface.",
-                    next_action="Enumerate endpoints, API routes, swagger specs, and sensitive files.",
-                    tool="discover_http_surface",
-                    arguments={"scan_depth": "standard"}
-                )
-            elif seq == 2:
-                return AgentDecision(
-                    reasoning_summary=f"Recon discovered sensitive endpoint {debug_path}. Formulating hypothesis and probing for unauthenticated configuration leakage.",
-                    next_action=f"Send GET request to {debug_path} without credentials.",
-                    tool="send_http_request",
-                    arguments={"method": "GET", "path": debug_path}
-                )
-            elif seq == 3:
-                return AgentDecision(
-                    reasoning_summary=f"Endpoint {debug_path} returned sensitive credentials in plaintext (status 200). Confirming Information Disclosure.",
-                    next_action="Record verified empirical evidence for unauthenticated environment and credential disclosure.",
-                    tool="record_evidence",
-                    arguments={
-                        "title": "Unauthenticated Environment and Credential Disclosure",
-                        "category": "INFORMATION_DISCLOSURE",
-                        "finding_type": "SECURITY_VULNERABILITY",
-                        "severity": "CRITICAL",
-                        "confidence": "HIGH",
-                        "endpoint": debug_path,
-                        "description": f"The debug endpoint {debug_path} exposes environment variables including database passwords and secret keys without authentication.",
-                        "impact": "Full compromise of application secrets, backend database credentials, and internal signing keys.",
-                        "causal_chain": [
-                            f"Dispatched GET to {debug_path} without credentials",
-                            "Server returned HTTP 200 with plaintext environment dictionary",
-                            "Database passwords and secret keys leaked"
-                        ],
-                        "remediation": "Restrict or disable debug endpoints in production environments and require strong authorization."
-                    }
-                )
-            elif seq == 4:
-                return AgentDecision(
-                    reasoning_summary=f"Endpoint {search_path} detected with query parameter. Establishing quantitative healthy baseline performance across sample requests.",
-                    next_action=f"Measure baseline latency and status distribution for {search_path}.",
-                    tool="measure_baseline",
-                    arguments={"method": "GET", "path": f"{search_path}?q=test", "sample_count": 5}
-                )
-            elif seq == 5:
-                return AgentDecision(
-                    reasoning_summary="Healthy baseline established. Injecting single quote delimiter ' to test for unescaped SQL syntax errors.",
-                    next_action="Send query payload containing single quote q=' to trigger syntax fault.",
-                    tool="send_http_request",
-                    arguments={"method": "GET", "path": f"{search_path}?q='"}
-                )
-            elif seq == 6:
-                return AgentDecision(
-                    reasoning_summary="Single quote provoked SQLite syntax exception. Testing boolean-based confirmation payload.",
-                    next_action="Send payload q=test' OR '1'='1 to confirm query logic manipulation.",
-                    tool="compare_responses",
-                    arguments={
-                        "baseline_path": f"{search_path}?q=test",
-                        "attack_path": f"{search_path}?q=test' OR '1'='1"
-                    }
-                )
-            elif seq == 7:
-                return AgentDecision(
-                    reasoning_summary="Response comparison confirms logical manipulation and query tampering. Confirming SQL Injection vulnerability.",
-                    next_action="Record verified evidence for SQL Injection in search parameter.",
-                    tool="record_evidence",
-                    arguments={
-                        "title": "SQL Injection in Search Query Parameter",
-                        "category": "INJECTION",
-                        "finding_type": "SECURITY_VULNERABILITY",
-                        "severity": "HIGH",
-                        "confidence": "HIGH",
-                        "endpoint": search_path,
-                        "description": "Dynamic SQL query concatenation allows arbitrary SQL injection via parameter 'q'. Both syntax error and logical condition bypass were empirically verified.",
-                        "impact": "Unauthorized reading, modification or extraction of all records in the database.",
-                        "causal_chain": [
-                            "Established query baseline",
-                            "Injected single quote payload triggering syntax fault",
-                            "Confirmed SQL logic tampering with boolean differential"
-                        ],
-                        "remediation": "Use parameterized queries or ORM bindings instead of string interpolation."
-                    }
-                )
-            elif seq == 8:
-                return AgentDecision(
-                    reasoning_summary="Observed user profile endpoints. Testing authentication to obtain low-privilege session token.",
-                    next_action="Authenticate as standard user alice to acquire session context.",
-                    tool="manage_test_session",
-                    arguments={"action": "login", "username": "alice", "password": "password123"}
-                )
-            elif seq == 9:
-                return AgentDecision(
-                    reasoning_summary="Authenticated as standard user. Testing horizontal authorization boundary by accessing another user profile.",
-                    next_action=f"Request {user_test_path} using authenticated session token.",
-                    tool="send_http_request",
-                    arguments={"method": "GET", "path": user_test_path}
-                )
-            elif seq == 10:
-                return AgentDecision(
-                    reasoning_summary="Successfully retrieved private user profile data without authorization checks. IDOR confirmed.",
-                    next_action="Record confirmed Insecure Direct Object Reference (IDOR) finding with empirical evidence.",
-                    tool="record_evidence",
-                    arguments={
-                        "title": "Broken Object Level Authorization (IDOR) on User Profiles",
-                        "category": "AUTHORIZATION",
-                        "finding_type": "SECURITY_VULNERABILITY",
-                        "severity": "HIGH",
-                        "confidence": "HIGH",
-                        "endpoint": user_endpoint,
-                        "description": "User profile endpoint does not validate whether the authenticated caller owns the requested user identifier, allowing horizontal privilege escalation.",
-                        "impact": "Unrestricted unauthorized access and extraction of sensitive user PII.",
-                        "causal_chain": [
-                            "Authenticated as alice",
-                            f"Requested profile for user 102/2 at {user_test_path}",
-                            "Server returned victim profile without authorization check"
-                        ],
-                        "remediation": "Enforce object-level access control checks verifying that the caller owns or is authorized to view the requested record."
-                    }
-                )
-            elif seq == 11:
-                return AgentDecision(
-                    reasoning_summary="Testing rate limiting and adaptive backpressure behavior on sensitive authentication endpoint.",
-                    next_action=f"Execute controlled pressure experiment against {auth_endpoint} with adaptive escalation.",
-                    tool="pressure_test",
-                    arguments={
-                        "method": "POST",
-                        "path": auth_endpoint,
-                        "headers": {"Content-Type": "application/json"},
-                        "body": '{"username": "testuser", "password": "wrongpassword"}',
-                        "initial_rate": 5,
-                        "max_rate": 20,
-                        "concurrency": 3
-                    }
-                )
-            elif seq == 12:
-                return AgentDecision(
-                    reasoning_summary="Conducting controlled concurrency test to observe simultaneous request behavior and lock contention.",
-                    next_action=f"Dispatch simultaneous requests to {search_path} to test thread handling and consistency.",
-                    tool="concurrency_test",
-                    arguments={"method": "GET", "path": f"{search_path}?q=test", "concurrency_level": 5}
-                )
-            elif seq == 13:
-                return AgentDecision(
-                    reasoning_summary="System resilience and pressure testing complete. Recording architectural finding on rate-limiting backpressure.",
-                    next_action="Record verified system design observation for rate limiting.",
-                    tool="record_evidence",
-                    arguments={
-                        "title": "Absence of Rate Limiting Backpressure on Authentication Surface",
-                        "category": "RATE_LIMITING",
-                        "finding_type": "SYSTEM_DESIGN_FAILURE",
-                        "severity": "MEDIUM",
-                        "confidence": "HIGH",
-                        "endpoint": auth_endpoint,
-                        "description": f"The endpoint {auth_endpoint} was subjected to controlled adaptive pressure up to 20 req/s. No HTTP 429 throttling or backpressure was observed.",
-                        "impact": "Vulnerability to unthrottled credential stuffing and brute-force attacks.",
-                        "causal_chain": [
-                            f"Established baseline on {auth_endpoint}",
-                            "Escalated load up to 20 req/s",
-                            "No HTTP 429 throttling or rate limiting observed"
-                        ],
-                        "remediation": "Implement token bucket or leaky bucket rate limiting on sensitive authentication routes."
-                    }
-                )
-            else:
-                return AgentDecision(
-                    reasoning_summary="All prioritized hypotheses evaluated and substantiated with empirical evidence. Completing audit session.",
-                    next_action="Finalize audit session and compile verified findings and evidence summary.",
-                    tool="finish_audit",
-                    arguments={"summary": "Autonomous security audit completed across all target routes."}
-                )
-
-        # =========================================================================
-        # DYNAMIC REASONING ENGINE FOR LIVE APPLICATIONS (NO HARDCODED ROUTES)
-        # =========================================================================
-        # Extract max_steps from prompt_context if available (e.g. "Step: 10 / 20")
         max_steps = 20
         m_step = re.search(r"Step:\s*\d+\s*/\s*(\d+)", prompt_context)
         if m_step:
@@ -566,188 +1174,97 @@ class AutonomousSecurityReasoningEngine(LocalModel):
             except Exception:
                 pass
 
-        if seq == 1:
-            return AgentDecision(
-                reasoning_summary="Target surface identified. Initiating active reconnaissance to enumerate routes, methods, and API definitions.",
-                next_action="Enumerate endpoints, methods, and API definitions via discover_http_surface.",
-                tool="discover_http_surface",
-                arguments={"scan_depth": "standard"}
-            )
-
-        # Select valid discovered candidate endpoints (prefer non-root API endpoints)
-        candidate_eps = [e for e in discovered_eps if e != "/"]
-        primary_target = candidate_eps[0] if candidate_eps else (discovered_eps[0] if discovered_eps else "/")
-        secondary_target = candidate_eps[1] if len(candidate_eps) > 1 else primary_target
-
-        # Check if audit has reached near budget limit (leave 1 step for finish_audit)
         if seq >= max_steps:
             return AgentDecision(
-                reasoning_summary="Budget step limit reached. Finalizing audit session and compiling verified findings.",
+                reasoning_summary="Step budget reached. Finalizing audit session and compiling verified findings.",
                 next_action="Conclude autonomous audit session.",
                 tool="finish_audit",
-                arguments={"summary": f"Audit budget of {max_steps} steps reached. Audit completed across all discovered surfaces."}
+                arguments={"summary": f"Audit budget of {max_steps} steps reached across {len(discovered_eps)} endpoint(s)."}
             )
 
-        if seq == 2:
-            return AgentDecision(
-                reasoning_summary=f"Reconnaissance mapped surface. Probing {primary_target} with GET to observe authentication requirements, response headers, and payload schema.",
-                next_action=f"Send GET request to {primary_target}.",
-                tool="send_http_request",
-                arguments={"method": "GET", "path": primary_target}
-            )
-        elif seq == 3:
-            return AgentDecision(
-                reasoning_summary=f"Auditing authorization boundaries and access control on discovered endpoint {primary_target}.",
-                next_action=f"Execute access control audit against {primary_target}.",
+        candidate_eps = sorted(
+            [e for e in discovered_eps if e != "/"],
+            key=lambda e: self._endpoint_priority(e, endpoint_methods.get(e, "GET")),
+            reverse=True,
+        )
+        primary_target = candidate_eps[0] if candidate_eps else discovered_eps[0]
+        primary_method = endpoint_methods.get(primary_target, "GET")
+        secondary_target = candidate_eps[1] if len(candidate_eps) > 1 else primary_target
+        secondary_method = endpoint_methods.get(secondary_target, "GET")
+
+        step_plan = [
+            AgentDecision(
+                reasoning_summary=f"Auditing authorization boundaries (unauth, IDOR, header escalation) on {primary_method} {primary_target}.",
+                next_action=f"Execute access control audit against {primary_method} {primary_target}.",
                 tool="audit_access_control",
-                arguments={"path": primary_target, "test_idor": True, "test_bfla": True}
-            )
-        elif seq == 4:
-            return AgentDecision(
-                reasoning_summary=f"Scanning endpoint responses and headers on {primary_target} for sensitive credentials, keys, or stack traces.",
+                arguments={"endpoint": primary_target, "method": primary_method},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Scanning {primary_target} and common debug paths (/.env, /actuator/env) for leaked secrets and stack traces.",
                 next_action=f"Scan sensitive data exposure on {primary_target}.",
                 tool="scan_sensitive_data",
-                arguments={"path": primary_target}
-            )
-        elif seq == 5:
-            return AgentDecision(
-                reasoning_summary=f"Testing input validation boundaries, type confusion, and error handling on {primary_target}.",
-                next_action=f"Test input boundaries on {primary_target}.",
-                tool="test_input_boundaries",
-                arguments={"path": primary_target, "method": "GET"}
-            )
-        elif seq == 6:
-            return AgentDecision(
-                reasoning_summary=f"Auditing JWT session configuration, cookie flags, and CORS policies on {primary_target}.",
+                arguments={"endpoint": primary_target, "probe_debug_paths": True},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Auditing JWT signature validation, cookie flags, and CORS policies on {primary_method} {primary_target}.",
                 next_action=f"Audit JWT and session posture on {primary_target}.",
                 tool="audit_jwt_session",
-                arguments={"path": primary_target}
-            )
-        elif seq == 7:
-            return AgentDecision(
-                reasoning_summary=f"Testing client-side assets and frontend JavaScript bundles for leaked tokens, API routes, or secrets.",
+                arguments={"endpoint": primary_target, "method": primary_method},
+            ),
+            AgentDecision(
+                reasoning_summary="Inspecting client-side HTML, JS bundles, and source maps for exposed credentials.",
                 next_action="Audit frontend assets for exposed tokens or sourcemaps.",
                 tool="audit_frontend_assets",
-                arguments={"path": "/"}
-            )
-        elif seq == 8:
-            return AgentDecision(
-                reasoning_summary=f"Testing sequential mutation replay and idempotency safety on {secondary_target}.",
-                next_action=f"Execute idempotency test against {secondary_target}.",
-                tool="test_idempotency",
-                arguments={
-                    "path": secondary_target,
-                    "method": "POST",
-                    "body": '{"payload": "test_idempotency_sample"}',
-                    "idempotency_header": "Idempotency-Key",
-                    "scenario": "sequential_replay",
-                    "replay_count": 2
-                }
-            )
-        elif seq == 9:
-            return AgentDecision(
-                reasoning_summary=f"Establishing healthy latency and status distribution baseline before load testing {primary_target}.",
-                next_action=f"Measure baseline for {primary_target}.",
-                tool="measure_baseline",
-                arguments={"method": "GET", "path": primary_target, "sample_count": 5}
-            )
-        elif seq == 10:
-            return AgentDecision(
-                reasoning_summary=f"Evaluating concurrent race condition resilience and database locking on {primary_target}.",
-                next_action=f"Execute concurrency test on {primary_target}.",
-                tool="concurrency_test",
-                arguments={"path": primary_target, "method": "GET", "concurrency_level": 5}
-            )
-        elif seq == 11:
-            return AgentDecision(
-                reasoning_summary=f"Executing controlled adaptive pressure test on {primary_target} to observe rate limiting and backpressure.",
-                next_action=f"Execute pressure test on {primary_target}.",
-                tool="pressure_test",
-                arguments={
-                    "path": primary_target,
-                    "method": "GET",
-                    "initial_rate": 5,
-                    "max_rate": 20,
-                    "concurrency": 3
-                }
-            )
-        elif seq == 12:
-            return AgentDecision(
-                reasoning_summary=f"Probing parameters on {primary_target} against cloud metadata and internal loopback addresses for SSRF.",
+                arguments={"path": "/"},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Fuzzing input validation boundaries and type confusion on {primary_method} {primary_target}.",
+                next_action=f"Test input boundaries on {primary_target}.",
+                tool="test_input_boundaries",
+                arguments={"endpoint": primary_target, "method": primary_method, "parameter_name": self._infer_param_for_endpoint(primary_target, [])},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Probing {primary_target} for SSRF against cloud metadata and internal loopback targets.",
                 next_action=f"Probe SSRF vulnerabilities on {primary_target}.",
                 tool="probe_ssrf",
-                arguments={"path": primary_target, "param_name": "url"}
-            )
-        elif seq == 13:
-            return AgentDecision(
-                reasoning_summary=f"Testing secondary endpoint {secondary_target} for differential response behavior.",
-                next_action=f"Send GET request to secondary target {secondary_target}.",
-                tool="send_http_request",
-                arguments={"method": "GET", "path": secondary_target}
-            )
-        elif seq == 14:
-            return AgentDecision(
-                reasoning_summary=f"Testing input validation boundaries on secondary surface {secondary_target}.",
-                next_action=f"Test input boundaries on {secondary_target}.",
-                tool="test_input_boundaries",
-                arguments={"path": secondary_target, "method": "GET"}
-            )
-        elif seq == 15:
-            return AgentDecision(
-                reasoning_summary=f"Testing concurrency contention and throughput resilience on secondary surface {secondary_target}.",
-                next_action=f"Execute concurrency test on {secondary_target}.",
+                arguments={"endpoint": primary_target, "parameter_name": "url", "method": "GET" if primary_method == "GET" else "POST", "param_location": "query" if primary_method == "GET" else "body_json"},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Auditing secondary endpoint {secondary_method} {secondary_target} for authorization bypasses.",
+                next_action=f"Execute access control audit on {secondary_target}.",
+                tool="audit_access_control",
+                arguments={"endpoint": secondary_target, "method": secondary_method},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Measuring healthy baseline latency and status distribution on {primary_method} {primary_target}.",
+                next_action=f"Measure baseline for {primary_target}.",
+                tool="measure_baseline",
+                arguments={"path": primary_target, "method": primary_method, "sample_count": 5},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Testing concurrent race-condition and lock resilience on {primary_method} {primary_target}.",
+                next_action=f"Execute concurrency test on {primary_target}.",
                 tool="concurrency_test",
-                arguments={"path": secondary_target, "method": "GET", "concurrency_level": 4}
-            )
-        elif seq == 16:
-            return AgentDecision(
-                reasoning_summary=f"Auditing root landing surface for unauthenticated information leakage.",
-                next_action="Send GET request to root path /.",
-                tool="send_http_request",
-                arguments={"method": "GET", "path": "/"}
-            )
-        elif seq == 17:
-            return AgentDecision(
-                reasoning_summary="Auditing session authentication handling across non-existent path to verify error disclosure.",
-                next_action="Send GET request to non-existent route to check error format.",
-                tool="send_http_request",
-                arguments={"method": "GET", "path": "/api/v1/nonexistent_health_probe"}
-            )
-        elif seq == 18:
-            return AgentDecision(
-                reasoning_summary=f"Assessing observations from testing {primary_target} to record confirmed security findings.",
-                next_action="Record verified security observation.",
-                tool="record_evidence",
-                arguments={
-                    "title": f"Security Assessment on {primary_target}",
-                    "category": "API_SECURITY",
-                    "finding_type": "SECURITY_VULNERABILITY",
-                    "severity": "LOW",
-                    "confidence": "HIGH",
-                    "endpoint": primary_target,
-                    "description": f"Automated audit evaluated access control, input boundaries, and resilience on {primary_target}.",
-                    "impact": "Exposure of unauthenticated surface or potential lack of rate limiting.",
-                    "causal_chain": [
-                        f"Mapped surface discovering {primary_target}",
-                        f"Evaluated authorization and input boundaries on {primary_target}"
-                    ],
-                    "remediation": "Enforce strict authentication and authorization checks on all production API endpoints."
-                }
-            )
-        elif seq < max_steps:
-            return AgentDecision(
-                reasoning_summary=f"Running verification probe on {primary_target} before concluding budget.",
-                next_action=f"Send GET request to {primary_target}.",
-                tool="send_http_request",
-                arguments={"method": "GET", "path": primary_target}
-            )
-        else:
-            return AgentDecision(
-                reasoning_summary="All prioritized test hypotheses evaluated against target application across step budget. Finalizing audit session.",
-                next_action="Conclude autonomous audit session.",
-                tool="finish_audit",
-                arguments={"summary": "Target autonomous audit completed across discovered routes."}
-            )
+                arguments={"path": primary_target, "method": primary_method, "concurrency_level": 5},
+            ),
+            AgentDecision(
+                reasoning_summary=f"Testing adaptive rate-limiting and backpressure on {primary_method} {primary_target}.",
+                next_action=f"Execute pressure test on {primary_target}.",
+                tool="pressure_test",
+                arguments={"path": primary_target, "method": primary_method, "initial_rate": 5, "max_rate": 20, "concurrency": 3},
+            ),
+        ]
+
+        idx = seq - 1
+        if idx < len(step_plan):
+            return step_plan[idx]
+
+        return AgentDecision(
+            reasoning_summary="All prioritized security and resilience probes completed across discovered routes. Finalizing audit session.",
+            next_action="Conclude autonomous audit session.",
+            tool="finish_audit",
+            arguments={"summary": "Autonomous audit completed across discovered routes."},
+        )
 
     def close(self) -> None:
         pass
