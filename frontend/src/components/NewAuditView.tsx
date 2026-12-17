@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Target, Search, Sliders, Play, AlertCircle, AlertTriangle, Loader2, ArrowLeft, Globe, Folder } from 'lucide-react';
+import {
+  Search,
+  Sliders,
+  Play,
+  AlertCircle,
+  AlertTriangle,
+  Loader2,
+  ArrowLeft,
+  Globe,
+  Folder,
+} from 'lucide-react';
 import { AnalyzeProjectResponse, AuditConfig } from '../types/audit';
 import { analyzeProject, createAudit, startAudit } from '../services/api';
 
@@ -56,7 +66,8 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
           setLaunching(false);
           return;
         }
-        const finalName = auditName.trim() || `Live App (${targetUrl.replace(/^https?:\/\//, '')}) Security Audit`;
+        const finalName =
+          auditName.trim() || `Live App (${targetUrl.replace(/^https?:\/\//, '')}) Security Audit`;
         config = await createAudit(
           undefined,
           selectedSteps,
@@ -88,124 +99,137 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <button
-            onClick={onCancel}
-            className="text-xs text-slate-500 hover:text-slate-800 flex items-center space-x-1 mb-2 font-medium"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Dashboard</span>
-          </button>
-          <h2 className="text-xl font-bold text-slate-900 flex items-center space-x-2">
-            <Target className="w-5 h-5 text-blue-600" />
-            <span>Configure Security Audit</span>
-          </h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Specify a user-facing audit name, select the target codebase, and calibrate the attack-step budget.
-          </p>
-        </div>
+    <div className="max-w-4xl mx-auto space-y-6 fx-in">
+      <div className="ambient-lime-glow space-y-2">
+        <button
+          onClick={onCancel}
+          className="pill-dark px-3 py-1.5 text-xs inline-flex items-center gap-1.5 relative z-10"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Audits</span>
+        </button>
+        <h1
+          className="text-[clamp(26px,3.2vw,38px)] font-medium leading-[1.08] tracking-[-0.035em] text-[var(--ink)] relative z-10 pt-1"
+          style={{ fontFamily: 'var(--display)' }}
+        >
+          Configure security audit
+        </h1>
+        <p className="text-[15px] text-[var(--ink-2)] max-w-[56ch] relative z-10">
+          Target a live running URL or isolate a local codebase in Docker, then calibrate the autonomous attack-step budget.
+        </p>
       </div>
 
       {error && (
-        <div className="p-4 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm flex items-start space-x-2">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+        <div className="p-4 rounded-2xl bg-[rgba(255,106,61,0.1)] border border-[rgba(255,106,61,0.35)] text-[#ff9372] text-sm flex items-start gap-3">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[var(--hot)]" />
           <div className="flex-1">
-            <div className="font-semibold">Configuration Error</div>
-            <div className="mt-0.5 text-xs text-red-600">{error}</div>
+            <div className="font-semibold text-[var(--ink)]">Configuration Error</div>
+            <div className="mt-0.5 text-xs">{error}</div>
           </div>
         </div>
       )}
 
-      {/* Target Directory & Audit Name Form */}
-      <div className="ui-panel p-6 bg-white border border-slate-200 space-y-5">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+      {/* Main Configuration Pane */}
+      <div className="id-pane p-5 sm:p-7 space-y-6">
+        {/* Audit Mode Selector */}
+        <div className="space-y-2.5">
+          <label className="block text-[11px] font-semibold text-[var(--ink-3)] uppercase tracking-wider">
             Audit Mode
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setTargetMode('url')}
-              className={`p-3 rounded-lg border text-left flex items-start space-x-3 transition ${
+              className={`p-4 rounded-2xl border text-left flex items-start gap-3.5 transition ${
                 targetMode === 'url'
-                  ? 'border-blue-600 bg-blue-50/50 text-blue-900'
-                  : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                  ? 'border-[var(--accent)] bg-[rgba(200,255,0,0.06)]'
+                  : 'border-[var(--rule)] bg-[var(--bg-2)] hover:border-[var(--rule-2)]'
               }`}
             >
-              <Globe className={`w-5 h-5 mt-0.5 ${targetMode === 'url' ? 'text-blue-600' : 'text-slate-400'}`} />
+              <div className="w-10 h-10 id-plate flex items-center justify-center shrink-0">
+                <Globe className={`w-5 h-5 ${targetMode === 'url' ? 'text-[var(--accent)]' : 'text-[var(--ink-3)]'}`} />
+              </div>
               <div>
-                <div className="font-semibold text-sm">Live Running Application</div>
-                <div className="text-xs text-slate-500 mt-0.5">Test apps running in IntelliJ, VS Code, or localhost</div>
+                <div className="font-semibold text-sm text-[var(--ink)]">Live Running Application</div>
+                <div className="text-xs text-[var(--ink-2)] mt-0.5">
+                  Probe live APIs, Render deployments, or tunneled apps directly
+                </div>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => setTargetMode('directory')}
-              className={`p-3 rounded-lg border text-left flex items-start space-x-3 transition ${
+              className={`p-4 rounded-2xl border text-left flex items-start gap-3.5 transition ${
                 targetMode === 'directory'
-                  ? 'border-blue-600 bg-blue-50/50 text-blue-900'
-                  : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                  ? 'border-[var(--accent)] bg-[rgba(200,255,0,0.06)]'
+                  : 'border-[var(--rule)] bg-[var(--bg-2)] hover:border-[var(--rule-2)]'
               }`}
             >
-              <Folder className={`w-5 h-5 mt-0.5 ${targetMode === 'directory' ? 'text-blue-600' : 'text-slate-400'}`} />
+              <div className="w-10 h-10 id-plate flex items-center justify-center shrink-0">
+                <Folder className={`w-5 h-5 ${targetMode === 'directory' ? 'text-[var(--accent)]' : 'text-[var(--ink-3)]'}`} />
+              </div>
               <div>
-                <div className="font-semibold text-sm">Docker Sandbox Build</div>
-                <div className="text-xs text-slate-500 mt-0.5">Build and isolate a local project directory in Docker</div>
+                <div className="font-semibold text-sm text-[var(--ink)]">Docker Sandbox Build</div>
+                <div className="text-xs text-[var(--ink-2)] mt-0.5">
+                  Build and isolate a local project directory inside Docker
+                </div>
               </div>
             </button>
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Audit Name <span className="text-red-500">*</span>
+        {/* Audit Name */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] font-semibold text-[var(--ink-3)] uppercase tracking-wider">
+            Audit Name <span className="text-[var(--hot)]">*</span>
           </label>
           <input
             type="text"
             value={auditName}
             onChange={(e) => setAuditName(e.target.value)}
             placeholder="e.g. Procurement API Security Audit"
-            className="w-full px-3.5 py-2 rounded-md bg-white border border-slate-300 text-slate-900 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm"
+            className="id-input w-full px-4 py-2.5 rounded-xl text-sm"
           />
-          <p className="text-xs text-slate-400 mt-1">
-            User-facing name identifying this assessment in reports and activity feeds.
+          <p className="text-xs text-[var(--ink-3)]">
+            Identifies this assessment across reports, timelines, and re-runs.
           </p>
         </div>
 
+        {/* Target Input */}
         {targetMode === 'url' ? (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Live Target Base URL <span className="text-red-500">*</span>
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold text-[var(--ink-3)] uppercase tracking-wider">
+              Live Target Base URL <span className="text-[var(--hot)]">*</span>
             </label>
             <input
               type="text"
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
               placeholder="e.g. https://my-app.onrender.com or https://abc-123.ngrok-free.app"
-              className="w-full px-3.5 py-2 rounded-md bg-white border border-slate-300 text-slate-900 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm"
+              className="id-input w-full px-4 py-2.5 rounded-xl font-mono text-sm"
             />
-            {targetUrl.match(/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i) && typeof window !== 'undefined' && !['localhost', '127.0.0.1'].includes(window.location.hostname) && (
-              <div className="mt-2.5 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start space-x-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                <div>
-                  <span className="font-semibold">Cloud Deployment Notice:</span> Since StressX is deployed in the cloud on Render, it cannot connect directly to your personal computer's <code>localhost</code>.
-                  <div className="mt-1 text-amber-800">
-                    To audit an app running on your computer, expose your local port using a free tunnel (e.g. run <code className="bg-amber-100 px-1 py-0.5 rounded font-mono">npx ngrok http 8080</code>) and paste the public <code className="bg-amber-100 px-1 py-0.5 rounded font-mono">https://...ngrok-free.app</code> URL here, or enter a deployed public URL.
+            {targetUrl.match(/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i) &&
+              typeof window !== 'undefined' &&
+              !['localhost', '127.0.0.1'].includes(window.location.hostname) && (
+                <div className="mt-2.5 p-3.5 rounded-xl bg-[rgba(245,158,11,0.1)] border border-[rgba(245,158,11,0.3)] text-amber-200 text-xs flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-amber-300">Cloud Deployment Notice:</span> Since StressX is running in the cloud, it cannot reach your local computer&apos;s <code className="bg-black/30 px-1 rounded">localhost</code>.
+                    <div className="mt-1 text-amber-200/80">
+                      Expose your local port via <code className="bg-black/30 px-1.5 py-0.5 rounded font-mono">npx ngrok http 8080</code> and paste the public <code className="bg-black/30 px-1.5 py-0.5 rounded font-mono">https://...</code> URL here.
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
-            <p className="text-xs text-slate-400 mt-1">
-              StressX connects directly to your live running backend without needing Docker.
+              )}
+            <p className="text-xs text-[var(--ink-3)]">
+              Connects directly to your running application without requiring Docker.
             </p>
           </div>
         ) : (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Local Target Project Directory <span className="text-red-500">*</span>
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold text-[var(--ink-3)] uppercase tracking-wider">
+              Local Target Project Directory <span className="text-[var(--hot)]">*</span>
             </label>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <input
@@ -214,61 +238,64 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                 onChange={(e) => setProjectPath(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAnalyze()}
                 placeholder="e.g. C:\projects\payment-api or /path/to/target"
-                className="flex-1 px-3.5 py-2 rounded-md bg-white border border-slate-300 text-slate-900 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm"
+                className="id-input flex-1 px-4 py-2.5 rounded-xl font-mono text-sm"
               />
               <button
                 onClick={handleAnalyze}
                 disabled={analyzing}
-                className="px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-medium text-sm flex items-center justify-center space-x-2 transition shadow-sm disabled:opacity-50"
+                className="pill-dark px-5 py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {analyzing ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                    <span>Analyzing...</span>
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                    <span>Analyzing…</span>
                   </>
                 ) : (
                   <>
-                    <Search className="w-4 h-4" />
+                    <Search className="w-4 h-4 text-[var(--accent)]" />
                     <span>Inspect Target</span>
                   </>
                 )}
               </button>
             </div>
-            <p className="text-xs text-slate-400 mt-1">
-              StressX validates build descriptors (pom.xml, package.json, docker-compose.yml) and enumerates surfaces.
+            <p className="text-xs text-[var(--ink-3)]">
+              Validates build descriptors (pom.xml, package.json, Dockerfile, compose) and computes complexity.
             </p>
           </div>
         )}
 
+        {/* URL Mode Budget + Launch Bar */}
         {targetMode === 'url' && (
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Sliders className="w-4 h-4 text-slate-500" />
-              <span className="text-xs font-semibold text-slate-700">Attack Step Budget:</span>
-              <span className="text-xs font-bold text-blue-600 font-mono">{selectedSteps} steps</span>
+          <div className="pt-5 border-t border-[var(--rule)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 text-xs text-[var(--ink-2)]">
+                <Sliders className="w-4 h-4 text-[var(--accent)]" />
+                <span className="font-medium">Step Budget:</span>
+                <span className="font-bold text-[var(--accent)] font-mono">{selectedSteps} steps</span>
+              </div>
+              <input
+                type="range"
+                min="5"
+                max="50"
+                step="1"
+                value={selectedSteps}
+                onChange={(e) => setSelectedSteps(Number(e.target.value))}
+                className="w-44 accent-[#c8ff00] cursor-pointer"
+              />
             </div>
-            <input
-              type="range"
-              min="5"
-              max="50"
-              step="1"
-              value={selectedSteps}
-              onChange={(e) => setSelectedSteps(Number(e.target.value))}
-              className="w-48 accent-blue-600"
-            />
             <button
               onClick={handleLaunch}
               disabled={launching}
-              className="px-5 py-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center space-x-2 transition shadow-sm disabled:opacity-50"
+              className="pill-cta px-6 py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {launching ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Launching Audit...</span>
+                  <span>Launching Audit…</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-4 h-4 fill-white" />
+                  <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Launch Live Audit</span>
                 </>
               )}
@@ -277,21 +304,24 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
         )}
       </div>
 
-      {/* Analysis Results & Budget Calibration */}
+      {/* Architectural Complexity Profile (Directory Mode) */}
       {analysis && (
-        <div className="space-y-6">
-          <div className="ui-panel p-6 bg-white border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="space-y-5 fx-in">
+          <div className="id-pane p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--rule)] pb-4">
               <div>
-                <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                <h3 className="text-xs font-semibold text-[var(--ink-3)] uppercase tracking-wider">
                   Architectural Complexity Profile
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Target: <strong className="text-slate-700">{analysis.project.name}</strong> ({analysis.project.framework || 'Generic Framework'})
+                <p className="text-sm text-[var(--ink)] font-medium mt-0.5">
+                  {analysis.project.name}{' '}
+                  <span className="text-[var(--ink-3)] font-normal">
+                    ({analysis.project.framework || 'Generic Framework'})
+                  </span>
                 </p>
               </div>
               <span
-                className={`text-xs px-2.5 py-1 rounded font-bold uppercase ${
+                className={`text-xs px-3 py-1 rounded-full font-bold uppercase ${
                   analysis.complexity.level === 'VERY_HIGH' || analysis.complexity.level === 'HIGH'
                     ? 'badge-high'
                     : analysis.complexity.level === 'MEDIUM'
@@ -299,46 +329,41 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                     : 'badge-low'
                 }`}
               >
-                {analysis.complexity.level} Complexity (Score: {analysis.complexity.score}/100)
+                {analysis.complexity.level} ({analysis.complexity.score}/100)
               </span>
             </div>
 
-            {/* Component Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3 bg-slate-50 rounded border border-slate-100">
-                <div className="text-xs text-slate-500 font-medium">Estimated Endpoints</div>
-                <div className="text-xl font-bold text-slate-900 mt-0.5">
+              <div className="p-3.5 bg-[var(--bg-2)] rounded-xl border border-[var(--rule)]">
+                <div className="text-[11px] text-[var(--ink-3)]">Estimated Endpoints</div>
+                <div className="text-xl font-bold font-mono text-[var(--ink)] mt-0.5">
                   {analysis.complexity.endpoints_estimated}
                 </div>
               </div>
-
-              <div className="p-3 bg-slate-50 rounded border border-slate-100">
-                <div className="text-xs text-slate-500 font-medium">Mutation Routes</div>
-                <div className="text-xl font-bold text-slate-900 mt-0.5">
+              <div className="p-3.5 bg-[var(--bg-2)] rounded-xl border border-[var(--rule)]">
+                <div className="text-[11px] text-[var(--ink-3)]">Mutation Routes</div>
+                <div className="text-xl font-bold font-mono text-[var(--ink)] mt-0.5">
                   {analysis.complexity.mutation_routes_estimated}
                 </div>
               </div>
-
-              <div className="p-3 bg-slate-50 rounded border border-slate-100">
-                <div className="text-xs text-slate-500 font-medium">Data Stores</div>
-                <div className="text-xl font-bold text-slate-900 mt-0.5">
+              <div className="p-3.5 bg-[var(--bg-2)] rounded-xl border border-[var(--rule)]">
+                <div className="text-[11px] text-[var(--ink-3)]">Data Stores</div>
+                <div className="text-xl font-bold font-mono text-[var(--ink)] mt-0.5">
                   {analysis.complexity.databases_detected.length}
                 </div>
               </div>
-
-              <div className="p-3 bg-slate-50 rounded border border-slate-100">
-                <div className="text-xs text-slate-500 font-medium">Recommended Steps</div>
-                <div className="text-xl font-bold text-blue-600 mt-0.5">
+              <div className="p-3.5 bg-[var(--bg-2)] rounded-xl border border-[var(--rule)]">
+                <div className="text-[11px] text-[var(--ink-3)]">Recommended Steps</div>
+                <div className="text-xl font-bold font-mono text-[var(--accent)] mt-0.5">
                   {analysis.complexity.recommended_steps}
                 </div>
               </div>
             </div>
 
-            {/* Analysis Reasons */}
             {analysis.complexity.reasons && analysis.complexity.reasons.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <div className="text-xs font-semibold text-slate-700">Detection Findings:</div>
-                <ul className="text-xs text-slate-600 space-y-1 pl-4 list-disc">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--ink-2)]">Detection Signals</div>
+                <ul className="text-xs text-[var(--ink-2)] space-y-1 pl-4 list-disc">
                   {analysis.complexity.reasons.map((r, idx) => (
                     <li key={idx}>{r}</li>
                   ))}
@@ -347,21 +372,20 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
             )}
           </div>
 
-          {/* Budget Calibration Slider */}
-          <div className="ui-panel p-6 bg-white border border-slate-200 space-y-4">
+          <div className="id-pane p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
-                  <Sliders className="w-4 h-4 text-blue-600" />
+                <h3 className="text-xs font-semibold text-[var(--ink-3)] uppercase tracking-wider flex items-center gap-1.5">
+                  <Sliders className="w-4 h-4 text-[var(--accent)]" />
                   <span>Calibrate Attack-Step Budget</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Adaptive ceiling governing how many reasoning and testing steps StressX can execute.
+                <p className="text-xs text-[var(--ink-2)] mt-0.5">
+                  Ceiling governing reasoning and active attack iterations.
                 </p>
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-2xl font-bold font-mono text-slate-900">{selectedSteps}</span>
-                <span className="text-xs text-slate-500 font-medium">steps</span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-2xl font-bold font-mono text-[var(--accent)]">{selectedSteps}</span>
+                <span className="text-xs text-[var(--ink-3)]">steps</span>
               </div>
             </div>
 
@@ -372,35 +396,34 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                 max={Math.max(50, analysis.complexity.max_steps_allowed || 40)}
                 value={selectedSteps}
                 onChange={(e) => setSelectedSteps(parseInt(e.target.value, 10))}
-                className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                className="w-full h-2 bg-[var(--card-2)] rounded-full appearance-none cursor-pointer accent-[#c8ff00]"
               />
-              <div className="flex justify-between text-xs text-slate-400 font-mono">
+              <div className="flex justify-between text-xs text-[var(--ink-3)] font-mono">
                 <span>Min: {analysis.complexity.min_steps || 5}</span>
-                <span className="text-blue-600 font-semibold">Recommended: {analysis.complexity.recommended_steps}</span>
+                <span className="text-[var(--accent)] font-semibold">
+                  Recommended: {analysis.complexity.recommended_steps}
+                </span>
                 <span>Max: {analysis.complexity.max_steps_allowed || 50}</span>
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-3">
-              <button
-                onClick={onCancel}
-                className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition"
-              >
+            <div className="pt-4 border-t border-[var(--rule)] flex items-center justify-end gap-3">
+              <button onClick={onCancel} className="pill-dark px-4 py-2 text-sm">
                 Cancel
               </button>
               <button
                 onClick={handleLaunch}
                 disabled={launching}
-                className="px-5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center space-x-2 transition shadow-sm disabled:opacity-50"
+                className="pill-cta px-6 py-2.5 text-sm flex items-center gap-2 disabled:opacity-50"
               >
                 {launching ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Deploying Target Sandbox...</span>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Deploying Sandbox…</span>
                   </>
                 ) : (
                   <>
-                    <Play className="w-4 h-4 fill-current" />
+                    <Play className="w-3.5 h-3.5 fill-current" />
                     <span>Launch Audit</span>
                   </>
                 )}

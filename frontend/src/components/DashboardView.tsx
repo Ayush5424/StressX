@@ -1,7 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, CheckCircle, ShieldAlert, Folder, PlusCircle, ArrowRight, RefreshCw, Clock, RotateCcw } from 'lucide-react';
-import { GlobalStats, ReportSummary } from '../types/audit';
-import { fetchGlobalStats, fetchReportsList } from '../services/api';
+import {
+  Activity,
+  ShieldAlert,
+  PlusCircle,
+  ArrowRight,
+  RefreshCw,
+  Clock,
+  RotateCcw,
+  Search,
+  Globe,
+  CheckCircle2,
+  Layers,
+  ExternalLink,
+} from 'lucide-react';
+import { GlobalStats, ReportSummary, ReportDossier } from '../types/audit';
+import { fetchGlobalStats, fetchReportsList, fetchReportDetails } from '../services/api';
+import { RadarLogo } from './Header';
 
 interface DashboardViewProps {
   onStartNewAudit: () => void;
@@ -9,7 +23,11 @@ interface DashboardViewProps {
   onRerunAudit: (auditId: string) => Promise<void>;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, onViewReport, onRerunAudit }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  onStartNewAudit,
+  onViewReport,
+  onRerunAudit,
+}) => {
   const [stats, setStats] = useState<GlobalStats>({
     active_audits: 0,
     total_audits: 0,
@@ -20,16 +38,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, o
   const [reports, setReports] = useState<ReportSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [rerunningId, setRerunningId] = useState<string | null>(null);
-
-  const handleRerun = async (auditId: string) => {
-    setRerunningId(auditId);
-    try {
-      await onRerunAudit(auditId);
-    } catch (err: any) {
-      alert(err.message || 'Failed to re-run audit');
-      setRerunningId(null);
-    }
-  };
+  const [filterTab, setFilterTab] = useState<'all' | 'completed' | 'vulnerable'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDossier, setSelectedDossier] = useState<ReportDossier | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -46,6 +59,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, o
       ]);
       setStats(statsData);
       setReports(reportsData);
+      if (reportsData.length > 0 && !selectedId) {
+        handleSelectAudit(reportsData[0].audit_id);
+      }
     } finally {
       setLoading(false);
     }
@@ -53,232 +69,498 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onStartNewAudit, o
 
   useEffect(() => {
     loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const formatDate = (val: string | number) => {
-    if (!val) return 'Recently';
+  const handleSelectAudit = async (auditId: string) => {
+    setSelectedId(auditId);
+    setDossierLoading(true);
     try {
-      const dt = typeof val === 'number' ? new Date(val * 1000) : new Date(val);
-      return dt.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
+      const d = await fetchReportDetails(auditId);
+      setSelectedDossier(d);
     } catch {
-      return String(val);
+      setSelectedDossier(null);
+    } finally {
+      setDossierLoading(false);
     }
   };
 
+  const handleRerun = async (auditId: string) => {
+    setRerunningId(auditId);
+    try {
+      await onRerunAudit(auditId);
+    } catch (err: any) {
+      alert(err.message || 'Failed to re-run audit');
+      setRerunningId(null);
+    }
+  };
+
+  const formatTimeAgo = (val: string | number) => {
+    if (!val) return 'recent';
+    try {
+      const dt = typeof val === 'number' ? new Date(val * 1000) : new Date(val);
+      const diffMs = Date.now() - dt.getTime();
+      const mins = Math.max(0, Math.floor(diffMs / 60000));
+      if (mins < 60) return `${mins || 1}m`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h`;
+      const days = Math.floor(hrs / 24);
+      return `${days}d`;
+    } catch {
+      return 'recent';
+    }
+  };
+
+  const completedCount = reports.filter((r) => r.status === 'COMPLETED').length;
+  const vulnerableCount = reports.filter((r) => (r.findings_count || 0) > 0).length;
+
+  const filteredReports = reports.filter((r) => {
+    if (filterTab === 'completed' && r.status !== 'COMPLETED') return false;
+    if (filterTab === 'vulnerable' && (r.findings_count || 0) === 0) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      (r.audit_name && r.audit_name.toLowerCase().includes(q)) ||
+      (r.target && r.target.toLowerCase().includes(q)) ||
+      (r.target_name && r.target_name.toLowerCase().includes(q)) ||
+      (r.audit_id && r.audit_id.toLowerCase().includes(q))
+    );
+  });
+
+  const selectedSummary = reports.find((r) => r.audit_id === selectedId) || null;
+  const previewFindings = selectedDossier?.findings || [];
+
   return (
     <div className="space-y-6">
-      {/* Metric Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="ui-card p-5 bg-white border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Active Audits</span>
-            <Activity className="w-4 h-4 text-blue-600" />
-          </div>
-          {loading ? (
-            <div className="h-8 w-16 bg-slate-100 animate-pulse rounded my-1" />
-          ) : (
-            <div className="text-2xl font-bold text-slate-900">{stats.active_audits}</div>
-          )}
-          <p className="text-xs text-slate-500 mt-1">Autonomous loops in execution</p>
-        </div>
-
-        <div className="ui-card p-5 bg-white border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Total Audits</span>
-            <CheckCircle className="w-4 h-4 text-slate-600" />
-          </div>
-          {loading ? (
-            <div className="h-8 w-16 bg-slate-100 animate-pulse rounded my-1" />
-          ) : (
-            <div className="text-2xl font-bold text-slate-900">{stats.total_audits}</div>
-          )}
-          <p className="text-xs text-slate-500 mt-1">Completed test evaluations</p>
-        </div>
-
-        <div className="ui-card p-5 bg-white border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Confirmed Findings</span>
-            <ShieldAlert className="w-4 h-4 text-red-600" />
-          </div>
-          {loading ? (
-            <div className="h-8 w-16 bg-slate-100 animate-pulse rounded my-1" />
-          ) : (
-            <div className="text-2xl font-bold text-red-600">{stats.total_findings}</div>
-          )}
-          <p className="text-xs text-slate-500 mt-1">
-            <span className="text-red-700 font-semibold">{stats.critical_findings}</span> critical severity
-          </p>
-        </div>
-
-        <div className="ui-card p-5 bg-white border border-slate-200">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">
-            <span>Projects Tested</span>
-            <Folder className="w-4 h-4 text-slate-600" />
-          </div>
-          {loading ? (
-            <div className="h-8 w-16 bg-slate-100 animate-pulse rounded my-1" />
-          ) : (
-            <div className="text-2xl font-bold text-slate-900">{stats.unique_projects_tested}</div>
-          )}
-          <p className="text-xs text-slate-500 mt-1">Distinct target applications</p>
-        </div>
-      </div>
-
-      {/* Action Banner */}
-      <div className="ui-panel p-6 bg-white border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Launch Autonomous Security & Resilience Audit
-          </h2>
-          <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-            Select any target application directory. StressX inspects architecture, formulates targeted attack hypotheses, and tests behavior safely inside an isolated container sandbox.
-          </p>
-        </div>
-        <button
-          onClick={onStartNewAudit}
-          className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm flex items-center justify-center space-x-2 transition shadow-sm whitespace-nowrap self-start md:self-auto"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>Configure New Audit</span>
-        </button>
-      </div>
-
-      {/* Recent Audits Table / List */}
-      <div className="ui-panel bg-white border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-              Recent Audits
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              History of security audits and completed testing dossiers
+      {/* Hero Header (.lede) */}
+      <section className="ambient-lime-glow pt-2 pb-1 fx-in">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-2.5">
+            <h1
+              className="text-[clamp(28px,3.6vw,44px)] font-medium leading-[1.06] tracking-[-0.035em] text-[var(--ink)]"
+              style={{ fontFamily: 'var(--display)' }}
+            >
+              Autonomous security &amp; resilience audits
+            </h1>
+            <p className="text-[15.5px] leading-[1.55] text-[var(--ink-15)] max-w-[58ch]">
+              Active, hypothesis-driven probing against live endpoints and isolated sandboxes, confirming every finding with reproducible proof.
             </p>
           </div>
+
           <button
-            onClick={loadData}
-            disabled={loading}
-            className="text-slate-500 hover:text-slate-700 p-1.5 rounded transition text-xs flex items-center space-x-1"
+            onClick={onStartNewAudit}
+            className="pill-cta px-5 py-2.5 text-[13.5px] inline-flex items-center gap-2 self-start md:self-auto shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <PlusCircle className="w-4 h-4 stroke-[2.3]" />
+            <span>Configure new audit</span>
           </button>
         </div>
+      </section>
 
-        {loading ? (
-          <div className="p-6 space-y-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-16 bg-slate-50 border border-slate-100 animate-pulse rounded-md" />
-            ))}
+      {/* Sticky Liquid-Glass Filter & Telemetry Rail */}
+      <div className="sticky top-[62px] z-30 lg-rail -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 space-y-2.5">
+        <div className="max-w-[1320px] mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Segmented Pill Tabs + Search */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+            <div className="seg shrink-0 self-start">
+              <button
+                type="button"
+                data-active={filterTab === 'all'}
+                onClick={() => setFilterTab('all')}
+                className="seg-btn"
+              >
+                All <span className="font-mono text-[11px] opacity-70 ml-1">{reports.length}</span>
+              </button>
+              <button
+                type="button"
+                data-active={filterTab === 'completed'}
+                onClick={() => setFilterTab('completed')}
+                className="seg-btn"
+              >
+                Completed <span className="font-mono text-[11px] opacity-70 ml-1">{completedCount}</span>
+              </button>
+              <button
+                type="button"
+                data-active={filterTab === 'vulnerable'}
+                onClick={() => setFilterTab('vulnerable')}
+                className="seg-btn"
+              >
+                Vulnerable <span className="font-mono text-[11px] opacity-70 ml-1">{vulnerableCount}</span>
+              </button>
+            </div>
+
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[var(--ink-3)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="audit name, target url, or audit id…"
+                className="id-input w-full rounded-full pl-10 pr-4 py-2 text-[13.5px]"
+              />
+            </div>
           </div>
-        ) : reports.length === 0 ? (
-          <div className="p-12 text-center text-slate-500 space-y-3">
-            <ShieldAlert className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="text-sm">No audits have been executed yet.</p>
+
+          {/* Compact Telemetry Pills */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span className="text-[var(--ink-3)]">Active</span>
+              <span className="font-mono font-semibold text-[var(--ink)]">{stats.active_audits}</span>
+            </div>
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-[#ff7f57]" />
+              <span className="text-[var(--ink-3)]">Findings</span>
+              <span className="font-mono font-semibold text-[var(--ink)]">{stats.total_findings}</span>
+            </div>
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
+              <span className="text-[var(--ink-3)]">Critical</span>
+              <span className="font-mono font-semibold text-[#ff7f57]">{stats.critical_findings}</span>
+            </div>
             <button
-              onClick={onStartNewAudit}
-              className="text-xs text-blue-600 hover:underline font-medium"
+              onClick={loadData}
+              disabled={loading}
+              className="pill-dark px-3 py-1.5 text-[12px] flex items-center gap-1.5"
+              title="Refresh audits"
             >
-              Start your first security audit
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
           </div>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {reports.slice(0, 10).map((rep) => {
-              const auditTitle = rep.audit_name || rep.target_name || rep.audit_id;
-              const targetDisplay = rep.target_name || rep.target || 'Application';
+        </div>
+      </div>
 
-              return (
-                <div
-                  key={rep.audit_id}
-                  className="px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition w-full overflow-hidden min-w-0"
-                >
-                  <div className="space-y-1 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="font-semibold text-slate-900 text-sm break-words">
-                        {auditTitle}
-                      </span>
-                      <span className="text-xs font-mono px-2 py-0.5 bg-slate-100 text-slate-600 rounded border border-slate-200 shrink-0">
-                        {rep.audit_id}
-                      </span>
+      {/* Main 2-Column Split Board */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6 items-start">
+        {/* Left Column: Audits Feed */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-[12.5px] text-[var(--ink-3)]">
+              {filteredReports.length} {filteredReports.length === 1 ? 'audit' : 'audits'}
+            </span>
+            <span className="font-mono text-[12px] text-[var(--ink-3)]">
+              {stats.unique_projects_tested} unique targets
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="id-card p-5 space-y-3 animate-pulse">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-[10px] bg-[var(--card-2)]" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-3 bg-[var(--card-2)] rounded w-1/4" />
+                      <div className="h-4 bg-[var(--card-2)] rounded w-2/3" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredReports.length === 0 ? (
+            <div className="id-pane p-12 text-center space-y-3 fx-in">
+              <div className="w-11 h-11 rounded-2xl id-plate flex items-center justify-center mx-auto">
+                <RadarLogo size={22} />
+              </div>
+              <p className="text-base font-semibold text-[var(--ink)]">No audits match your filter</p>
+              <p className="text-sm text-[var(--ink-2)] max-w-sm mx-auto">
+                {searchQuery || filterTab !== 'all'
+                  ? 'Clear your search or switch filter tabs to view all security evaluations.'
+                  : 'Launch your first autonomous audit to test an API or project directory.'}
+              </p>
+              <button
+                onClick={onStartNewAudit}
+                className="pill-cta px-4 py-2 text-xs inline-flex items-center gap-1.5 mt-2"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Start new audit</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredReports.map((rep, idx) => {
+                const isSelected = selectedId === rep.audit_id;
+                const auditTitle = rep.audit_name || rep.target_name || rep.audit_id;
+                const targetDisplay = rep.target || rep.target_name || 'Target Application';
+
+                return (
+                  <div
+                    key={rep.audit_id}
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => handleSelectAudit(rep.audit_id)}
+                    style={{ animationDelay: `${Math.min(idx, 8) * 40}ms` }}
+                    className="id-card id-card-interactive fx-row p-4 sm:p-5 cursor-pointer space-y-3.5"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      {/* 52x52 Plate */}
+                      <div className="w-11 h-11 sm:w-[52px] sm:h-[52px] id-plate flex items-center justify-center shrink-0">
+                        <Globe className="w-5 h-5 text-[var(--accent)]" />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[var(--ink-15)] truncate">
+                              {rep.target_name || 'Live Target'}
+                            </div>
+                            <h2 className="text-[16.5px] sm:text-[17px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--ink)] break-words">
+                              {auditTitle}
+                            </h2>
+                          </div>
+                          <span className="font-mono text-[12px] font-medium text-[var(--accent)] shrink-0 pt-0.5">
+                            {formatTimeAgo(rep.timestamp)}
+                          </span>
+                        </div>
+
+                        <div className="text-[12.5px] text-[var(--ink-2)] font-mono truncate mt-1">
+                          {targetDisplay}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Metadata Pills */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                       <span
-                        className={`text-xs px-2 py-0.5 rounded font-medium shrink-0 ${
+                        className={`px-2.5 py-0.5 rounded-full font-medium ${
                           rep.status === 'COMPLETED'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            ? 'status-tested'
                             : rep.status === 'RUNNING' || rep.status === 'SANDBOXING'
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            ? 'status-testing'
+                            : rep.status === 'FAILED'
+                            ? 'status-invalid'
+                            : 'status-discovered'
                         }`}
                       >
                         {rep.status}
                       </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 break-all">
-                      <span>Target: <strong className="text-slate-700 font-medium">{targetDisplay}</strong></span>
-                      <span className="flex items-center space-x-1 shrink-0">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        <span>{formatDate(rep.timestamp)}</span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--ink-15)] font-mono">
+                        {rep.total_steps || 0} steps
                       </span>
                       {rep.duration && (
-                        <span className="shrink-0">Duration: {rep.duration}</span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--ink-2)] font-mono flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {rep.duration}
+                        </span>
                       )}
-                      <span className="shrink-0">Steps: {rep.total_steps}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-center shrink-0 w-full sm:w-auto justify-between sm:justify-end pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                    <div className="flex items-center space-x-1 text-xs font-medium">
-                      {rep.findings_count > 0 ? (
-                        <div className="flex items-center space-x-1.5">
-                          {rep.critical_count > 0 && (
-                            <span className="badge-critical px-2 py-0.5 rounded text-[11px]">
-                              {rep.critical_count} Critical
-                            </span>
-                          )}
-                          {rep.high_count > 0 && (
-                            <span className="badge-high px-2 py-0.5 rounded text-[11px]">
-                              {rep.high_count} High
-                            </span>
-                          )}
-                          <span className="text-slate-600">
+                      {rep.critical_count > 0 && (
+                        <span className="badge-critical px-2.5 py-0.5 rounded-full font-semibold">
+                          {rep.critical_count} Critical
+                        </span>
+                      )}
+                      {rep.high_count > 0 && (
+                        <span className="badge-high px-2.5 py-0.5 rounded-full font-semibold">
+                          {rep.high_count} High
+                        </span>
+                      )}
+                      {rep.findings_count === 0 ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--ink-3)] flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          0 issues
+                        </span>
+                      ) : (
+                        rep.critical_count === 0 &&
+                        rep.high_count === 0 && (
+                          <span className="badge-medium px-2.5 py-0.5 rounded-full font-semibold">
                             {rep.findings_count} findings
                           </span>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400">0 findings</span>
+                        )
                       )}
                     </div>
 
-                    <div className="flex items-center space-x-2 shrink-0">
-                      <button
-                        onClick={() => handleRerun(rep.audit_id)}
-                        disabled={rerunningId === rep.audit_id}
-                        className="px-3 py-1.5 rounded text-xs font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 shadow-sm flex items-center space-x-1 transition shrink-0 disabled:opacity-50"
-                        title="Re-run this audit with the same target and configuration"
-                      >
-                        <RotateCcw className={`w-3 h-3 ${rerunningId === rep.audit_id ? 'animate-spin' : ''}`} />
-                        <span>{rerunningId === rep.audit_id ? 'Starting...' : 'Re-run'}</span>
-                      </button>
-                      <button
-                        onClick={() => onViewReport(rep.audit_id)}
-                        className="px-3 py-1.5 rounded text-xs font-medium border border-slate-300 hover:border-slate-400 text-slate-700 hover:text-slate-900 bg-white shadow-sm flex items-center space-x-1 transition shrink-0"
-                      >
-                        <span>View Report</span>
-                        <ArrowRight className="w-3 h-3 text-slate-400" />
-                      </button>
+                    {/* Footer Action Pills */}
+                    <div className="pt-2 border-t border-[var(--rule)] flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-[var(--ink-3)] truncate">
+                        {rep.audit_id}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onViewReport(rep.audit_id);
+                          }}
+                          className="pill-dark px-3.5 py-1.5 text-[12px] inline-flex items-center gap-1.5"
+                        >
+                          <span>Report</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRerun(rep.audit_id);
+                          }}
+                          disabled={rerunningId === rep.audit_id}
+                          className="pill-cta px-4 py-1.5 text-[12px] inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <RotateCcw className={`w-3 h-3 ${rerunningId === rep.audit_id ? 'animate-spin' : ''}`} />
+                          <span>{rerunningId === rep.audit_id ? 'Starting…' : 'Re-run'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right Column: Sticky Split-Pane Preview */}
+        <aside className="hidden lg:block sticky top-[134px]">
+          <div className="id-pane overflow-hidden flex flex-col max-h-[calc(100vh-158px)]">
+            {!selectedSummary ? (
+              <div className="p-12 text-center space-y-3">
+                <div className="w-12 h-12 rounded-full border border-[var(--rule)] flex items-center justify-center mx-auto">
+                  <RadarLogo size={24} />
                 </div>
-              );
-            })}
+                <h3 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                  Pick an audit.
+                </h3>
+                <p className="text-[13.5px] text-[var(--ink-3)] max-w-xs mx-auto">
+                  Inspect findings, empirical evidence, and one-click re-run controls.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="p-6 overflow-y-auto space-y-5 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className="w-14 h-14 id-plate flex items-center justify-center shrink-0">
+                        <Globe className="w-6 h-6 text-[var(--accent)]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-[var(--ink-2)] truncate">
+                          {selectedSummary.target_name || 'Target Application'}
+                        </div>
+                        <h3 className="text-[22px] font-semibold leading-[1.18] tracking-[-0.03em] text-[var(--ink)] break-words mt-0.5">
+                          {selectedSummary.audit_name || selectedSummary.audit_id}
+                        </h3>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => onViewReport(selectedSummary.audit_id)}
+                      className="pill-dark w-9 h-9 flex items-center justify-center shrink-0"
+                      title="Open full report"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] font-mono">
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--ink-15)]">
+                      {selectedSummary.target}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--ink-2)] flex items-center gap-1">
+                      <Layers className="w-3 h-3" />
+                      {selectedSummary.total_steps} steps
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-[var(--card-2)] border border-[var(--rule)] text-[var(--accent)]">
+                      {selectedSummary.duration || 'Done'}
+                    </span>
+                  </div>
+
+                  {/* Quick Severity Matrix */}
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)]">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--ink-3)] font-semibold">Total</div>
+                      <div className="text-lg font-bold font-mono text-[var(--ink)] mt-0.5">
+                        {selectedSummary.findings_count}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)]">
+                      <div className="text-[10px] uppercase tracking-wider text-[#ff7f57] font-semibold">Crit</div>
+                      <div className="text-lg font-bold font-mono text-[#ff7f57] mt-0.5">
+                        {selectedSummary.critical_count}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)]">
+                      <div className="text-[10px] uppercase tracking-wider text-amber-400 font-semibold">High</div>
+                      <div className="text-lg font-bold font-mono text-amber-400 mt-0.5">
+                        {selectedSummary.high_count}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)]">
+                      <div className="text-[10px] uppercase tracking-wider text-yellow-300 font-semibold">Med</div>
+                      <div className="text-lg font-bold font-mono text-yellow-300 mt-0.5">
+                        {selectedSummary.medium_count || 0}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Findings Preview */}
+                  <div className="space-y-2.5">
+                    <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--ink-3)]">
+                      Verified Findings Preview
+                    </div>
+                    {dossierLoading ? (
+                      <div className="space-y-2">
+                        {[1, 2].map((n) => (
+                          <div key={n} className="h-14 rounded-xl bg-[var(--bg-2)] animate-pulse" />
+                        ))}
+                      </div>
+                    ) : previewFindings.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)] text-[13px] text-[var(--ink-3)]">
+                        No confirmed vulnerabilities recorded for this run.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {previewFindings.slice(0, 4).map((f, idx) => (
+                          <div
+                            key={f.id || idx}
+                            className="p-3 rounded-xl bg-[var(--bg-2)] border border-[var(--rule)] space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[13px] font-medium text-[var(--ink)] truncate">
+                                {f.title}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                                  f.severity === 'CRITICAL'
+                                    ? 'badge-critical'
+                                    : f.severity === 'HIGH'
+                                    ? 'badge-high'
+                                    : f.severity === 'MEDIUM'
+                                    ? 'badge-medium'
+                                    : 'badge-low'
+                                }`}
+                              >
+                                {f.severity}
+                              </span>
+                            </div>
+                            {f.affected_endpoint && (
+                              <div className="font-mono text-[11px] text-[var(--accent)] truncate">
+                                {f.affected_endpoint}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sticky Frosted Bottom CTA Bar (.p-cta) */}
+                <div className="p-4 border-t border-[var(--lg-edge)] lg-panel flex items-center gap-2.5">
+                  <button
+                    onClick={() => onViewReport(selectedSummary.audit_id)}
+                    className="pill-dark px-4 py-2.5 text-[13px] flex items-center justify-center gap-1.5"
+                  >
+                    <span>Open full report</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleRerun(selectedSummary.audit_id)}
+                    disabled={rerunningId === selectedSummary.audit_id}
+                    className="pill-cta flex-1 px-4 py-2.5 text-[13px] flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${rerunningId === selectedSummary.audit_id ? 'animate-spin' : ''}`} />
+                    <span>{rerunningId === selectedSummary.audit_id ? 'Starting audit…' : 'Re-run audit'}</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        )}
+        </aside>
       </div>
     </div>
   );

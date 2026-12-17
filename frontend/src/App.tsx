@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Header } from './components/Header';
+import { Header, RadarLogo } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { NewAuditView } from './components/NewAuditView';
 import { ActiveAuditView } from './components/ActiveAuditView';
@@ -31,7 +31,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="bg-slate-50 text-slate-900 min-h-screen w-full max-w-full overflow-x-hidden flex flex-col font-sans selection:bg-blue-100 selection:text-blue-900">
+    <div className="bg-[var(--bg)] text-[var(--ink)] min-h-screen w-full max-w-full overflow-x-hidden flex flex-col relative selection:bg-[#c8ff00]/30 selection:text-[var(--ink)]">
+      <div className="radar-field" aria-hidden="true" />
+
       <Header
         currentView={currentView}
         onViewChange={(view) => {
@@ -41,7 +43,7 @@ export const App: React.FC = () => {
         hasActiveAudit={!!activeAuditId}
       />
 
-      <main className="flex-1 px-3 sm:px-6 py-4 sm:py-6 max-w-7xl w-full mx-auto space-y-4 sm:space-y-6 overflow-x-hidden">
+      <main className="relative z-10 flex-1 px-4 sm:px-6 pt-5 sm:pt-7 pb-24 md:pb-12 max-w-[1320px] w-full mx-auto space-y-6">
         {currentView === 'dashboard' && (
           <DashboardView
             onStartNewAudit={() => setCurrentView('new-audit')}
@@ -65,16 +67,21 @@ export const App: React.FC = () => {
               onRerunAudit={handleRerunAudit}
             />
           ) : (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-12 text-center space-y-4">
-              <h3 className="text-lg font-bold text-slate-800">No Active Audit Session</h3>
-              <p className="text-sm text-slate-500 max-w-md mx-auto">
-                There is currently no audit in progress. Launch a new audit to observe autonomous testing in real time.
+            <div className="id-pane p-12 text-center space-y-4 fx-in max-w-xl mx-auto mt-8">
+              <div className="w-12 h-12 rounded-2xl id-plate flex items-center justify-center mx-auto">
+                <RadarLogo size={26} />
+              </div>
+              <h3 className="text-lg font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                No active audit running
+              </h3>
+              <p className="text-sm text-[var(--ink-2)] max-w-md mx-auto">
+                Launch a new security audit or re-run a past audit to watch autonomous reasoning and live attack probes in real time.
               </p>
               <button
                 onClick={() => setCurrentView('new-audit')}
-                className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition shadow-sm"
+                className="pill-cta px-5 py-2.5 text-sm inline-flex items-center gap-2"
               >
-                Configure New Audit
+                Configure new audit
               </button>
             </div>
           )
@@ -88,6 +95,20 @@ export const App: React.FC = () => {
           />
         )}
       </main>
+
+      <footer className="relative z-10 border-t border-[var(--rule)] bg-[var(--bg-2)] py-6 px-4 sm:px-6 text-xs text-[var(--ink-3)] mb-16 md:mb-0">
+        <div className="max-w-[1320px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <RadarLogo size={18} />
+            <span className="font-semibold text-[var(--ink-15)] tracking-[-0.02em]">stressx</span>
+            <span className="text-[var(--ink-3)]">·</span>
+            <span>Autonomous attack-first security & resilience testing</span>
+          </div>
+          <div className="font-mono text-[11px] text-[var(--ink-3)]">
+            Authorized evaluation only · Empirical proof required
+          </div>
+        </div>
+      </footer>
 
       <EvidenceModal
         finding={selectedFinding}
