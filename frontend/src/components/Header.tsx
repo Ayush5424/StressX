@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LayoutDashboard, PlusCircle, Activity, FileText, Sun, Moon } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, Activity, FileText, Sun, Moon, Menu, X } from 'lucide-react';
 import { getOrCreateUserId } from '../services/api';
 
 interface HeaderProps {
@@ -48,7 +48,9 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
   const [userId, setUserId] = useState<string>('');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const headerRef = useRef<HTMLElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const pointerRafRef = useRef<number | null>(null);
 
@@ -70,6 +72,30 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
       setTheme('light');
     }
   }, []);
+
+  // Close mobile drawer on outside tap, Escape, or crossing md breakpoint
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 768) setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [mobileMenuOpen]);
 
   // Scroll-reactive navbar elevation throttled via rAF
   useEffect(() => {
@@ -128,7 +154,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
 
   const measureDesktop = useCallback(() => {
     const activeBtn = tabRefs.current[currentView];
-    if (activeBtn) {
+    if (activeBtn && activeBtn.offsetWidth > 0) {
       setActiveLens({
         x: activeBtn.offsetLeft,
         w: activeBtn.offsetWidth,
@@ -137,7 +163,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
     }
     if (hoveredId) {
       const hoverBtn = tabRefs.current[hoveredId];
-      if (hoverBtn) {
+      if (hoverBtn && hoverBtn.offsetWidth > 0) {
         setHoverLens({
           x: hoverBtn.offsetLeft,
           w: hoverBtn.offsetWidth,
@@ -149,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
 
   const measureMobile = useCallback(() => {
     const activeMobileBtn = mobileTabRefs.current[currentView];
-    if (activeMobileBtn) {
+    if (activeMobileBtn && activeMobileBtn.offsetWidth > 0) {
       setMobileLens({
         x: activeMobileBtn.offsetLeft,
         w: activeMobileBtn.offsetWidth,
@@ -159,13 +185,13 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
   }, [currentView]);
 
   useLayoutEffect(() => {
-    measureDesktop();
-    measureMobile();
-
-    const ro = new ResizeObserver(() => {
+    const measureAll = () => {
       measureDesktop();
       measureMobile();
-    });
+    };
+    measureAll();
+
+    const ro = new ResizeObserver(measureAll);
     if (navRef.current) ro.observe(navRef.current);
     if (mobileNavRef.current) ro.observe(mobileNavRef.current);
     Object.values(tabRefs.current).forEach((el) => {
@@ -175,16 +201,26 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
       if (el) ro.observe(el);
     });
 
+    window.addEventListener('resize', measureAll);
+
     const fontsReady = document.fonts?.ready;
     if (fontsReady) {
-      fontsReady.then(() => {
-        measureDesktop();
-        measureMobile();
-      });
+      fontsReady.then(measureAll);
     }
 
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measureAll);
+    };
   }, [measureDesktop, measureMobile, hasActiveAudit]);
+
+  const handleNavigate = useCallback(
+    (view: string) => {
+      setMobileMenuOpen(false);
+      onViewChange(view);
+    },
+    [onViewChange]
+  );
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -200,40 +236,43 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
   const shortId = userId.length > 10 ? `${userId.substring(0, 8)}…` : userId;
 
   const navItems = [
-    { id: 'dashboard', label: 'Audits', icon: LayoutDashboard },
-    { id: 'new-audit', label: 'Configure', icon: PlusCircle },
-    { id: 'active-audit', label: 'Live Monitor', icon: Activity, live: hasActiveAudit },
-    { id: 'reports', label: 'Reports', icon: FileText },
+    { id: 'dashboard', label: 'Audits', mobileLabel: 'Audits', hint: 'Overview & split preview', icon: LayoutDashboard },
+    { id: 'new-audit', label: 'Configure', mobileLabel: 'Configure', hint: 'Start live or Docker audit', icon: PlusCircle },
+    { id: 'active-audit', label: 'Live Monitor', mobileLabel: 'Monitor', hint: 'Stream reasoning & probes', icon: Activity, live: hasActiveAudit },
+    { id: 'reports', label: 'Reports', mobileLabel: 'Reports', hint: 'Dossiers & attack replay', icon: FileText },
   ];
 
   return (
     <>
       {/* Floating Liquid Glass Capsule Navbar */}
-      <header className="lg-nav-shell w-full">
+      <header ref={headerRef} className="lg-nav-shell w-full">
         <div
           ref={pillRef}
           data-scrolled={scrolled ? 'true' : 'false'}
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}
-          className="lg-glass-pill max-w-[1320px] mx-auto h-[56px] px-3 sm:px-4 flex items-center justify-between gap-3"
+          className="lg-glass-pill max-w-[1320px] mx-auto h-[50px] sm:h-[56px] px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3"
         >
           {/* Pointer-tracking caustic glass light sheen */}
           <div className="lg-sheen" aria-hidden="true" />
 
-          {/* Left: Static Brand + Gliding Glass Nav Pills */}
-          <div className="flex items-center gap-4 sm:gap-5 min-w-0 relative z-10">
+          {/* Left: Brand + Responsive Desktop/Tablet Glass Nav Pills */}
+          <div className="flex items-center gap-3 md:gap-4 lg:gap-5 min-w-0 relative z-10">
             <button
               type="button"
-              onClick={() => onViewChange('dashboard')}
-              className="flex items-center gap-2.5 px-1.5 py-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
+              onClick={() => handleNavigate('dashboard')}
+              className="flex items-center gap-2 sm:gap-2.5 px-1 sm:px-1.5 py-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
             >
-              <RadarLogo size={25} />
+              <RadarLogo size={24} />
               <span
-                className="text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+                className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
                 style={{ fontFamily: 'var(--display)' }}
               >
                 stressx
               </span>
+              {hasActiveAudit && (
+                <span className="md:hidden w-2 h-2 rounded-full bg-[var(--live)] live-beat shrink-0" title="Audit live" />
+              )}
             </button>
 
             <nav
@@ -280,11 +319,11 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
                     onPointerEnter={() => {
                       setHoveredId(item.id);
                       const el = tabRefs.current[item.id];
-                      if (el) {
+                      if (el && el.offsetWidth > 0) {
                         setHoverLens({ x: el.offsetLeft, w: el.offsetWidth, ready: true });
                       }
                     }}
-                    onClick={() => onViewChange(item.id)}
+                    onClick={() => handleNavigate(item.id)}
                     className="nav-item"
                   >
                     <span>{item.label}</span>
@@ -297,10 +336,10 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
             </nav>
           </div>
 
-          {/* Right: Live Pulse + Workspace ID + Theme + Lime CTA */}
-          <div className="flex items-center gap-2 shrink-0 relative z-10">
+          {/* Right: Workspace ID (lg+), Theme Toggle, Compact CTA, Mobile Drawer Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative z-10">
             <div
-              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--lg-well)] border border-[var(--lg-edge)] text-[12px] backdrop-blur-md"
+              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--lg-well)] border border-[var(--lg-edge)] text-[12px] backdrop-blur-md"
               title={`Isolated Workspace: ${userId}`}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
@@ -321,20 +360,85 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
 
             <button
               type="button"
-              onClick={() => onViewChange('new-audit')}
-              className="pill-cta px-4 py-1.5 text-[12.5px] flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => handleNavigate('new-audit')}
+              className="pill-cta px-3 sm:px-4 py-1.5 text-[12px] sm:text-[12.5px] flex items-center gap-1.5 whitespace-nowrap"
             >
-              <PlusCircle className="w-3.5 h-3.5 stroke-[2.4]" />
-              <span>New audit</span>
+              <PlusCircle className="w-3.5 h-3.5 stroke-[2.4] shrink-0" />
+              <span className="sm:hidden">New</span>
+              <span className="hidden sm:inline">New audit</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="md:hidden nav-circle-btn w-8 h-8 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] flex items-center justify-center text-[var(--ink)]"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
+
+        {/* Mobile Liquid-Glass Navigation Drawer (opens directly beneath top pill) */}
+        {mobileMenuOpen && (
+          <div className="md:hidden max-w-[1320px] mx-auto mt-2 lg-drawer p-2.5 space-y-1.5 lg-rise">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id)}
+                  className={`w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left transition ${
+                    isActive
+                      ? 'bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--ink)]'
+                      : 'hover:bg-[var(--lg-hover-lens)] border border-transparent text-[var(--ink-2)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-[var(--card-2)] border border-[var(--rule)] flex items-center justify-center shrink-0">
+                      <Icon className={`w-4 h-4 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-3)]'}`} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold leading-tight text-[var(--ink)]">
+                        {item.label}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-3)] truncate">{item.hint}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.live && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase badge-lime flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
+                        Live
+                      </span>
+                    )}
+                    {isActive && !item.live && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+
+            <div className="pt-1.5 mt-1 border-t border-[var(--rule)] px-2 py-1 flex items-center justify-between text-[11px] font-mono text-[var(--ink-3)]">
+              <span className="flex items-center gap-1.5 truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
+                <span>ws:{shortId || 'local'}</span>
+              </span>
+              <span>{hasActiveAudit ? 'Audit running' : 'Workspace isolated'}</span>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Mobile Floating Liquid-Glass Bottom Tab Bar */}
+      {/* Mobile Floating Liquid-Glass Bottom Dock */}
       <nav
         ref={mobileNavRef}
-        className="md:hidden fixed bottom-3 left-3 right-3 z-40 lg-tabbar px-2 py-1.5 flex items-center justify-around max-w-md mx-auto"
+        style={{ bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))' }}
+        className="md:hidden fixed left-3 right-3 z-40 lg-tabbar px-1.5 py-1.5 grid grid-cols-4 items-center max-w-md mx-auto"
         aria-label="Mobile navigation"
       >
         {mobileLens.ready && (
@@ -357,8 +461,8 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
                 mobileTabRefs.current[item.id] = el;
               }}
               type="button"
-              onClick={() => onViewChange(item.id)}
-              className={`relative z-10 flex-1 py-1.5 px-2 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 active:scale-95 ${
+              onClick={() => handleNavigate(item.id)}
+              className={`relative z-10 min-w-0 py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-1 transition-colors duration-200 active:scale-95 ${
                 isActive ? 'text-[var(--ink)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'
               }`}
             >
@@ -368,7 +472,9 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat absolute -top-0.5 -right-1.5" />
                 )}
               </div>
-              <span className="text-[10.5px] font-medium leading-none">{item.label}</span>
+              <span className="text-[10.5px] font-medium leading-none whitespace-nowrap truncate max-w-full">
+                {item.mobileLabel}
+              </span>
             </button>
           );
         })}

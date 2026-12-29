@@ -346,7 +346,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
       {/* Cognitive Reasoning & Surface Split */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 w-full overflow-hidden">
         {/* Left: AI Reasoning */}
-        <div className="id-pane flex flex-col min-w-0 w-full overflow-hidden h-[480px]">
+        <div className="id-pane flex flex-col min-w-0 w-full overflow-hidden h-[360px] sm:h-[440px] lg:h-[480px]">
           <div className="px-5 py-3.5 border-b border-[var(--rule)] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Lightbulb className="w-4 h-4 text-[var(--accent)] shrink-0" />
@@ -431,8 +431,8 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
         </div>
 
         {/* Right: Discovered Attack Surface */}
-        <div className="id-pane flex flex-col min-w-0 w-full overflow-hidden h-[480px]">
-          <div className="px-5 py-3 border-b border-[var(--rule)] flex flex-wrap items-center justify-between gap-2">
+        <div className="id-pane flex flex-col min-w-0 w-full overflow-hidden h-[360px] sm:h-[440px] lg:h-[480px]">
+          <div className="px-4 sm:px-5 py-3 border-b border-[var(--rule)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[var(--accent)] shrink-0" />
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink)]">
@@ -440,17 +440,19 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
               </h3>
             </div>
 
-            <SegmentedControl
-              compact
-              value={surfaceFilter as 'all' | 'testing' | 'tested' | 'discovered'}
-              onChange={(val) => setSurfaceFilter(val)}
-              options={[
-                { value: 'all', label: <span className="capitalize">all</span> },
-                { value: 'testing', label: <span className="capitalize">testing</span> },
-                { value: 'tested', label: <span className="capitalize">tested</span> },
-                { value: 'discovered', label: <span className="capitalize">discovered</span> },
-              ]}
-            />
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <SegmentedControl
+                compact
+                value={surfaceFilter as 'all' | 'testing' | 'tested' | 'discovered'}
+                onChange={(val) => setSurfaceFilter(val)}
+                options={[
+                  { value: 'all', label: <span className="capitalize">all</span> },
+                  { value: 'testing', label: <span className="capitalize">testing</span> },
+                  { value: 'tested', label: <span className="capitalize">tested</span> },
+                  { value: 'discovered', label: <span className="capitalize">discovered</span> },
+                ]}
+              />
+            </div>
           </div>
 
           <div className="p-4 flex-1 overflow-y-auto space-y-2">
@@ -531,7 +533,7 @@ export const ActiveAuditView: React.FC<ActiveAuditViewProps> = ({
 
                 <button
                   onClick={() => onOpenEvidence(f)}
-                  className="pill-dark px-3.5 py-1.5 text-xs flex items-center justify-center gap-1.5 shrink-0"
+                  className="pill-dark w-full sm:w-auto px-3.5 py-1.5 text-xs flex items-center justify-center gap-1.5 shrink-0"
                 >
                   <span>Evidence</span>
                   <ExternalLink className="w-3.5 h-3.5" />

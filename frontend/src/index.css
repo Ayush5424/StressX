@@ -357,15 +357,37 @@ code, pre, .font-mono {
 }
 
 .lg-tabbar {
-  background: var(--lg-glass);
-  backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.12);
-  -webkit-backdrop-filter: blur(18px) saturate(215%) contrast(1.06) brightness(1.12);
+  overflow: hidden;
+  background: var(--lg-glass-scrolled);
+  backdrop-filter: blur(18px) saturate(225%) contrast(1.06) brightness(1.12);
+  -webkit-backdrop-filter: blur(18px) saturate(225%) contrast(1.06) brightness(1.12);
   border: 0.5px solid var(--lg-rim);
   border-radius: 999px;
   box-shadow:
     inset 0 1.5px 0 0 var(--lg-hi),
     inset 0 -1px 0 0 var(--lg-lo),
-    0 18px 46px -10px rgba(0, 0, 0, 0.72);
+    0 18px 46px -10px rgba(0, 0, 0, 0.78);
+}
+
+.lg-drawer {
+  pointer-events: auto;
+  background: var(--lg-sheet);
+  backdrop-filter: blur(22px) saturate(220%) contrast(1.06) brightness(1.1);
+  -webkit-backdrop-filter: blur(22px) saturate(220%) contrast(1.06) brightness(1.1);
+  border: 0.5px solid var(--lg-rim);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1.5px 0 0 var(--lg-hi),
+    inset 0 -1px 0 0 var(--lg-lo),
+    0 24px 54px -14px rgba(0, 0, 0, 0.8);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Navbar gliding glass pills (hover follower + spring active lens) */
@@ -442,9 +464,9 @@ code, pre, .font-mono {
 .nav-item {
   position: relative;
   z-index: 2;
-  padding: 6px 14px;
+  padding: 5px 10px;
   border-radius: 999px;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-2);
   display: inline-flex;
@@ -455,6 +477,13 @@ code, pre, .font-mono {
   transition:
     color 0.22s var(--ease-out),
     transform var(--d-press) var(--snap);
+}
+
+@media (min-width: 1024px) {
+  .nav-item {
+    padding: 6px 14px;
+    font-size: 13.5px;
+  }
 }
 
 .nav-item:hover,
@@ -505,6 +534,7 @@ code, pre, .font-mono {
   align-items: center;
   gap: 2px;
   padding: 3px;
+  max-width: 100%;
   border-radius: 999px;
   background: var(--lg-well);
   border: 1px solid var(--rule);
@@ -534,12 +564,19 @@ code, pre, .font-mono {
   position: relative;
   z-index: 1;
   border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 13px;
+  padding: 5px 10px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink-2);
   transition: color var(--d-ui) var(--snap), transform var(--d-press) var(--snap);
   white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .seg-btn {
+    padding: 6px 14px;
+    font-size: 13px;
+  }
 }
 
 .seg-btn:hover {

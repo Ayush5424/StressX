@@ -469,7 +469,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full md:w-auto self-start md:self-auto shrink-0">
                     {onRerunAudit && selectedAuditId && (
                       <button
                         onClick={() => handleRerun(selectedAuditId)}
@@ -545,7 +545,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
 
               {/* Liquid-Glass Segmented Tabs */}
-              <div className="overflow-x-auto pb-1">
+              <div className="overflow-x-auto no-scrollbar max-w-full pb-1">
                 <SegmentedControl
                   value={activeTab}
                   onChange={(val) => setActiveTab(val)}

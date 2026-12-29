@@ -42,7 +42,7 @@ export const App: React.FC = () => {
         hasActiveAudit={!!activeAuditId}
       />
 
-      <main className="relative z-10 flex-1 px-4 sm:px-6 pt-5 sm:pt-7 pb-24 md:pb-12 max-w-[1320px] w-full mx-auto space-y-6">
+      <main className="relative z-10 flex-1 px-3 sm:px-6 pt-3.5 sm:pt-7 pb-28 md:pb-12 max-w-[1320px] w-full mx-auto space-y-5 sm:space-y-6">
         {currentView === 'dashboard' && (
           <DashboardView
             onStartNewAudit={() => setCurrentView('new-audit')}
@@ -95,7 +95,7 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="relative z-10 border-t border-[var(--rule)] bg-[var(--bg-2)] py-6 px-4 sm:px-6 text-xs text-[var(--ink-3)] mb-16 md:mb-0">
+      <footer className="relative z-10 border-t border-[var(--rule)] bg-[var(--bg-2)] py-6 px-4 sm:px-6 text-xs text-[var(--ink-3)] mb-24 md:mb-0">
         <div className="max-w-[1320px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <RadarLogo size={18} />

@@ -42,7 +42,7 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({ finding, onClose }
       onClick={onClose}
     >
       <div
-        className="id-pane lg-rise max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+        className="id-pane lg-rise max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

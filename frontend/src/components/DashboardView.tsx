@@ -156,7 +156,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <button
             onClick={onStartNewAudit}
-            className="pill-cta px-5 py-2.5 text-[13.5px] inline-flex items-center gap-2 self-start md:self-auto shrink-0"
+            className="pill-cta px-5 py-2.5 text-[13.5px] inline-flex items-center justify-center gap-2 w-full sm:w-auto md:self-auto shrink-0"
           >
             <PlusCircle className="w-4 h-4 stroke-[2.3]" />
             <span>Configure new audit</span>
@@ -169,37 +169,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Segmented Pill Tabs + Search */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
-            <SegmentedControl
-              value={filterTab}
-              onChange={(val) => setFilterTab(val)}
-              className="shrink-0 self-start"
-              options={[
-                {
-                  value: 'all',
-                  label: (
-                    <>
-                      All <span className="font-mono text-[11px] opacity-70 ml-1">{reports.length}</span>
-                    </>
-                  ),
-                },
-                {
-                  value: 'completed',
-                  label: (
-                    <>
-                      Completed <span className="font-mono text-[11px] opacity-70 ml-1">{completedCount}</span>
-                    </>
-                  ),
-                },
-                {
-                  value: 'vulnerable',
-                  label: (
-                    <>
-                      Vulnerable <span className="font-mono text-[11px] opacity-70 ml-1">{vulnerableCount}</span>
-                    </>
-                  ),
-                },
-              ]}
-            />
+            <div className="max-w-full overflow-x-auto no-scrollbar self-start">
+              <SegmentedControl
+                value={filterTab}
+                onChange={(val) => setFilterTab(val)}
+                className="shrink-0"
+                options={[
+                  {
+                    value: 'all',
+                    label: (
+                      <>
+                        All <span className="font-mono text-[11px] opacity-70 ml-1">{reports.length}</span>
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'completed',
+                    label: (
+                      <>
+                        Completed <span className="font-mono text-[11px] opacity-70 ml-1">{completedCount}</span>
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'vulnerable',
+                    label: (
+                      <>
+                        Vulnerable <span className="font-mono text-[11px] opacity-70 ml-1">{vulnerableCount}</span>
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </div>
 
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-[var(--ink-3)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -214,25 +216,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Compact Telemetry Pills */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center justify-center sm:justify-start gap-1.5">
+              <Activity className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
               <span className="text-[var(--ink-3)]">Active</span>
               <span className="font-mono font-semibold text-[var(--ink)]">{stats.active_audits}</span>
             </div>
-            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
-              <ShieldAlert className="w-3.5 h-3.5 text-[var(--hot-ink)]" />
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center justify-center sm:justify-start gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-[var(--hot-ink)] shrink-0" />
               <span className="text-[var(--ink-3)]">Findings</span>
               <span className="font-mono font-semibold text-[var(--ink)]">{stats.total_findings}</span>
             </div>
-            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center gap-1.5">
+            <div className="px-3 py-1.5 rounded-full bg-[var(--card)] border border-[var(--rule)] text-[12px] flex items-center justify-center sm:justify-start gap-1.5">
               <span className="text-[var(--ink-3)]">Critical</span>
               <span className="font-mono font-semibold text-[var(--hot-ink)]">{stats.critical_findings}</span>
             </div>
             <button
               onClick={loadData}
               disabled={loading}
-              className="pill-dark px-3 py-1.5 text-[12px] flex items-center gap-1.5"
+              className="pill-dark px-3 py-1.5 text-[12px] flex items-center justify-center gap-1.5"
               title="Refresh audits"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -299,7 +301,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div
                     key={rep.audit_id}
                     aria-current={isSelected ? 'true' : undefined}
-                    onClick={() => handleSelectAudit(rep.audit_id)}
+                    onClick={() => {
+                      handleSelectAudit(rep.audit_id);
+                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                        onViewReport(rep.audit_id);
+                      }
+                    }}
                     style={{ animationDelay: `${Math.min(idx, 8) * 40}ms` }}
                     className="id-card id-card-interactive fx-row p-4 sm:p-5 cursor-pointer space-y-3.5"
                   >
@@ -380,11 +387,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
 
                     {/* Footer Action Pills */}
-                    <div className="pt-2 border-t border-[var(--rule)] flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-[var(--ink-3)] truncate">
+                    <div className="pt-2 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-[var(--ink-3)] truncate max-w-[160px] sm:max-w-none">
                         {rep.audit_id}
                       </span>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 ml-auto">
                         <button
                           type="button"
                           onClick={(e) => {

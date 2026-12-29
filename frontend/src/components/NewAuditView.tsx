@@ -267,9 +267,9 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
         {/* URL Mode Budget + Launch Bar */}
         {targetMode === 'url' && (
           <div className="pt-5 border-t border-[var(--rule)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <div className="flex items-center gap-2 text-xs text-[var(--ink-2)]">
-                <Sliders className="w-4 h-4 text-[var(--accent)]" />
+                <Sliders className="w-4 h-4 text-[var(--accent)] shrink-0" />
                 <span className="font-medium">Step Budget:</span>
                 <span className="font-bold text-[var(--accent)] font-mono">{selectedSteps} steps</span>
               </div>
@@ -280,13 +280,13 @@ export const NewAuditView: React.FC<NewAuditViewProps> = ({ onAuditStarted, onCa
                 step="1"
                 value={selectedSteps}
                 onChange={(e) => setSelectedSteps(Number(e.target.value))}
-                className="w-44 accent-[var(--accent)] cursor-pointer"
+                className="w-full sm:w-44 accent-[var(--accent)] cursor-pointer"
               />
             </div>
             <button
               onClick={handleLaunch}
               disabled={launching}
-              className="pill-cta px-6 py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+              className="pill-cta w-full sm:w-auto px-6 py-2.5 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {launching ? (
                 <>
