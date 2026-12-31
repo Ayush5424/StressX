@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LayoutDashboard, PlusCircle, Activity, FileText, Sun, Moon, Menu, X } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, Plus, Activity, FileText, Sun, Moon, Menu, X } from 'lucide-react';
 import { getOrCreateUserId } from '../services/api';
 
 interface HeaderProps {
@@ -60,10 +60,6 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
   const [hoverLens, setHoverLens] = useState<LensRect>({ x: 0, w: 0, ready: false });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const mobileNavRef = useRef<HTMLElement>(null);
-  const mobileTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [mobileLens, setMobileLens] = useState<LensRect>({ x: 0, w: 0, ready: false });
-
   useEffect(() => {
     setUserId(getOrCreateUserId());
     const saved = localStorage.getItem('stressx_theme');
@@ -73,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
     }
   }, []);
 
-  // Close mobile drawer on outside tap, Escape, or crossing md breakpoint
+  // Close mobile dropdown on outside tap, Escape, or crossing md breakpoint
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -173,46 +169,27 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
     }
   }, [currentView, hoveredId]);
 
-  const measureMobile = useCallback(() => {
-    const activeMobileBtn = mobileTabRefs.current[currentView];
-    if (activeMobileBtn && activeMobileBtn.offsetWidth > 0) {
-      setMobileLens({
-        x: activeMobileBtn.offsetLeft,
-        w: activeMobileBtn.offsetWidth,
-        ready: true,
-      });
-    }
-  }, [currentView]);
-
   useLayoutEffect(() => {
-    const measureAll = () => {
-      measureDesktop();
-      measureMobile();
-    };
-    measureAll();
+    measureDesktop();
 
-    const ro = new ResizeObserver(measureAll);
+    const ro = new ResizeObserver(measureDesktop);
     if (navRef.current) ro.observe(navRef.current);
-    if (mobileNavRef.current) ro.observe(mobileNavRef.current);
     Object.values(tabRefs.current).forEach((el) => {
       if (el) ro.observe(el);
     });
-    Object.values(mobileTabRefs.current).forEach((el) => {
-      if (el) ro.observe(el);
-    });
 
-    window.addEventListener('resize', measureAll);
+    window.addEventListener('resize', measureDesktop);
 
     const fontsReady = document.fonts?.ready;
     if (fontsReady) {
-      fontsReady.then(measureAll);
+      fontsReady.then(measureDesktop);
     }
 
     return () => {
       ro.disconnect();
-      window.removeEventListener('resize', measureAll);
+      window.removeEventListener('resize', measureDesktop);
     };
-  }, [measureDesktop, measureMobile, hasActiveAudit]);
+  }, [measureDesktop, hasActiveAudit]);
 
   const handleNavigate = useCallback(
     (view: string) => {
@@ -236,250 +213,240 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
   const shortId = userId.length > 10 ? `${userId.substring(0, 8)}…` : userId;
 
   const navItems = [
-    { id: 'dashboard', label: 'Audits', mobileLabel: 'Audits', hint: 'Overview & split preview', icon: LayoutDashboard },
-    { id: 'new-audit', label: 'Configure', mobileLabel: 'Configure', hint: 'Start live or Docker audit', icon: PlusCircle },
-    { id: 'active-audit', label: 'Live Monitor', mobileLabel: 'Monitor', hint: 'Stream reasoning & probes', icon: Activity, live: hasActiveAudit },
-    { id: 'reports', label: 'Reports', mobileLabel: 'Reports', hint: 'Dossiers & attack replay', icon: FileText },
+    { id: 'dashboard', label: 'Audits', hint: 'Overview & audit history', icon: LayoutDashboard },
+    { id: 'new-audit', label: 'Configure', hint: 'Start live URL or Docker audit', icon: PlusCircle },
+    { id: 'active-audit', label: 'Live Monitor', hint: 'Stream reasoning & probes', icon: Activity, live: hasActiveAudit },
+    { id: 'reports', label: 'Reports', hint: 'Findings dossiers & attack replay', icon: FileText },
   ];
 
   return (
-    <>
-      {/* Floating Liquid Glass Capsule Navbar */}
-      <header ref={headerRef} className="lg-nav-shell w-full">
-        <div
-          ref={pillRef}
-          data-scrolled={scrolled ? 'true' : 'false'}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          className="lg-glass-pill max-w-[1320px] mx-auto h-[50px] sm:h-[56px] px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3"
-        >
-          {/* Pointer-tracking caustic glass light sheen */}
-          <div className="lg-sheen" aria-hidden="true" />
+    <header ref={headerRef} className="lg-nav-shell w-full">
+      <div
+        ref={pillRef}
+        data-scrolled={scrolled ? 'true' : 'false'}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        className="lg-glass-pill max-w-[1320px] mx-auto h-[52px] sm:h-[56px] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3"
+      >
+        {/* Pointer-tracking caustic glass light sheen */}
+        <div className="lg-sheen" aria-hidden="true" />
 
-          {/* Left: Brand + Responsive Desktop/Tablet Glass Nav Pills */}
-          <div className="flex items-center gap-3 md:gap-4 lg:gap-5 min-w-0 relative z-10">
-            <button
-              type="button"
-              onClick={() => handleNavigate('dashboard')}
-              className="flex items-center gap-2 sm:gap-2.5 px-1 sm:px-1.5 py-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
+        {/* Left: StressX Icon (+ wordmark & gliding nav on desktop) */}
+        <div className="flex items-center gap-3 md:gap-4 lg:gap-5 min-w-0 relative z-10">
+          <button
+            type="button"
+            onClick={() => handleNavigate('dashboard')}
+            className="flex items-center gap-2.5 p-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
+            aria-label="StressX Home"
+          >
+            <RadarLogo size={26} />
+            <span
+              className="hidden md:inline text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+              style={{ fontFamily: 'var(--display)' }}
             >
-              <RadarLogo size={24} />
+              stressx
+            </span>
+          </button>
+
+          <nav
+            ref={navRef}
+            onPointerLeave={() => setHoveredId(null)}
+            className="hidden md:inline-flex nav-track"
+            aria-label="Primary navigation"
+          >
+            {/* Soft hover follower pill */}
+            {hoverLens.ready && (
               <span
-                className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
-                style={{ fontFamily: 'var(--display)' }}
-              >
-                stressx
-              </span>
-              {hasActiveAudit && (
-                <span className="md:hidden w-2 h-2 rounded-full bg-[var(--live)] live-beat shrink-0" title="Audit live" />
-              )}
-            </button>
+                aria-hidden="true"
+                className="nav-hover-lens"
+                style={{
+                  width: `${hoverLens.w}px`,
+                  transform: `translate3d(${hoverLens.x}px, 0, 0)`,
+                  opacity: hoveredId && hoveredId !== currentView ? 1 : 0,
+                }}
+              />
+            )}
 
-            <nav
-              ref={navRef}
-              onPointerLeave={() => setHoveredId(null)}
-              className="hidden md:inline-flex nav-track"
-              aria-label="Primary navigation"
-            >
-              {/* Soft hover follower pill */}
-              {hoverLens.ready && (
-                <span
-                  aria-hidden="true"
-                  className="nav-hover-lens"
-                  style={{
-                    width: `${hoverLens.w}px`,
-                    transform: `translate3d(${hoverLens.x}px, 0, 0)`,
-                    opacity: hoveredId && hoveredId !== currentView ? 1 : 0,
-                  }}
-                />
-              )}
+            {/* Spring-gliding convex glass active pill */}
+            {activeLens.ready && (
+              <span
+                aria-hidden="true"
+                className="nav-active-lens"
+                style={{
+                  width: `${activeLens.w}px`,
+                  transform: `translate3d(${activeLens.x}px, 0, 0)`,
+                }}
+              />
+            )}
 
-              {/* Spring-gliding convex glass active pill */}
-              {activeLens.ready && (
-                <span
-                  aria-hidden="true"
-                  className="nav-active-lens"
-                  style={{
-                    width: `${activeLens.w}px`,
-                    transform: `translate3d(${activeLens.x}px, 0, 0)`,
-                  }}
-                />
-              )}
-
-              {navItems.map((item) => {
-                const isActive = currentView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    ref={(el) => {
-                      tabRefs.current[item.id] = el;
-                    }}
-                    type="button"
-                    data-active={isActive}
-                    onPointerEnter={() => {
-                      setHoveredId(item.id);
-                      const el = tabRefs.current[item.id];
-                      if (el && el.offsetWidth > 0) {
-                        setHoverLens({ x: el.offsetLeft, w: el.offsetWidth, ready: true });
-                      }
-                    }}
-                    onClick={() => handleNavigate(item.id)}
-                    className="nav-item"
-                  >
-                    <span>{item.label}</span>
-                    {item.live && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Right: Workspace ID (lg+), Theme Toggle, Compact CTA, Mobile Drawer Toggle */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative z-10">
-            <div
-              className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--lg-well)] border border-[var(--lg-edge)] text-[12px] backdrop-blur-md"
-              title={`Isolated Workspace: ${userId}`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
-              <span className="font-mono text-[11.5px] text-[var(--ink-2)]">
-                {hasActiveAudit ? 'Audit live' : `ws:${shortId || 'local'}`}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="nav-circle-btn w-8 h-8 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] flex items-center justify-center text-[var(--ink-2)] hover:text-[var(--ink)]"
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleNavigate('new-audit')}
-              className="pill-cta px-3 sm:px-4 py-1.5 text-[12px] sm:text-[12.5px] flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <PlusCircle className="w-3.5 h-3.5 stroke-[2.4] shrink-0" />
-              <span className="sm:hidden">New</span>
-              <span className="hidden sm:inline">New audit</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-expanded={mobileMenuOpen}
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden nav-circle-btn w-8 h-8 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] flex items-center justify-center text-[var(--ink)]"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile Liquid-Glass Navigation Drawer (opens directly beneath top pill) */}
-        {mobileMenuOpen && (
-          <div className="md:hidden max-w-[1320px] mx-auto mt-2 lg-drawer p-2.5 space-y-1.5 lg-rise">
             {navItems.map((item) => {
-              const Icon = item.icon;
               const isActive = currentView === item.id;
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[item.id] = el;
+                  }}
                   type="button"
+                  data-active={isActive}
+                  onPointerEnter={() => {
+                    setHoveredId(item.id);
+                    const el = tabRefs.current[item.id];
+                    if (el && el.offsetWidth > 0) {
+                      setHoverLens({ x: el.offsetLeft, w: el.offsetWidth, ready: true });
+                    }
+                  }}
                   onClick={() => handleNavigate(item.id)}
-                  className={`w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left transition ${
-                    isActive
-                      ? 'bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--ink)]'
-                      : 'hover:bg-[var(--lg-hover-lens)] border border-transparent text-[var(--ink-2)]'
-                  }`}
+                  className="nav-item"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-[var(--card-2)] border border-[var(--rule)] flex items-center justify-center shrink-0">
-                      <Icon className={`w-4 h-4 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-3)]'}`} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold leading-tight text-[var(--ink)]">
-                        {item.label}
-                      </div>
-                      <div className="text-[11px] text-[var(--ink-3)] truncate">{item.hint}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {item.live && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase badge-lime flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
-                        Live
-                      </span>
-                    )}
-                    {isActive && !item.live && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-                    )}
-                  </div>
+                  <span>{item.label}</span>
+                  {item.live && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
+                  )}
                 </button>
               );
             })}
+          </nav>
+        </div>
 
-            <div className="pt-1.5 mt-1 border-t border-[var(--rule)] px-2 py-1 flex items-center justify-between text-[11px] font-mono text-[var(--ink-3)]">
-              <span className="flex items-center gap-1.5 truncate">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
-                <span>ws:{shortId || 'local'}</span>
-              </span>
-              <span>{hasActiveAudit ? 'Audit running' : 'Workspace isolated'}</span>
-            </div>
+        {/* Right: Desktop controls OR crisp Mobile [New icon] + [Menu ☰] */}
+        <div className="flex items-center gap-2 shrink-0 relative z-10">
+          {/* Desktop Workspace Badge */}
+          <div
+            className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--lg-well)] border border-[var(--lg-edge)] text-[12px] backdrop-blur-md"
+            title={`Isolated Workspace: ${userId}`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
+            <span className="font-mono text-[11.5px] text-[var(--ink-2)]">
+              {hasActiveAudit ? 'Audit live' : `ws:${shortId || 'local'}`}
+            </span>
           </div>
-        )}
-      </header>
 
-      {/* Mobile Floating Liquid-Glass Bottom Dock */}
-      <nav
-        ref={mobileNavRef}
-        style={{ bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))' }}
-        className="md:hidden fixed left-3 right-3 z-40 lg-tabbar px-1.5 py-1.5 grid grid-cols-4 items-center max-w-md mx-auto"
-        aria-label="Mobile navigation"
-      >
-        {mobileLens.ready && (
-          <span
-            aria-hidden="true"
-            className="nav-mobile-lens"
-            style={{
-              width: `${mobileLens.w}px`,
-              transform: `translate3d(${mobileLens.x}px, 0, 0)`,
+          {/* Desktop Theme Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="hidden md:flex nav-circle-btn w-8 h-8 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] items-center justify-center text-[var(--ink-2)] hover:text-[var(--ink)]"
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+
+          {/* Desktop New Audit CTA */}
+          <button
+            type="button"
+            onClick={() => handleNavigate('new-audit')}
+            className="hidden md:flex pill-cta px-4 py-1.5 text-[12.5px] items-center gap-1.5 whitespace-nowrap"
+          >
+            <PlusCircle className="w-3.5 h-3.5 stroke-[2.4] shrink-0" />
+            <span>New audit</span>
+          </button>
+
+          {/* Mobile: Clean "New" Icon Button + Three-Line Dropdown Icon */}
+          <button
+            type="button"
+            onClick={() => handleNavigate('new-audit')}
+            aria-label="New audit"
+            title="New audit"
+            className="md:hidden pill-cta w-9 h-9 flex items-center justify-center shrink-0"
+          >
+            <Plus className="w-4 h-4 stroke-[2.6]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="md:hidden nav-circle-btn w-9 h-9 rounded-full bg-[var(--lg-well)] hover:bg-[var(--lg-hover-lens)] border border-[var(--lg-edge)] flex items-center justify-center text-[var(--ink)] shrink-0"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Dropdown Menu (opens on three-line icon click, collapses when any option or close is clicked) */}
+      {mobileMenuOpen && (
+        <div className="md:hidden max-w-[1320px] mx-auto mt-2 lg-drawer p-2.5 space-y-1.5 lg-rise">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = currentView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNavigate(item.id)}
+                className={`w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left transition ${
+                  isActive
+                    ? 'bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--ink)]'
+                    : 'hover:bg-[var(--lg-hover-lens)] border border-transparent text-[var(--ink-2)]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--card-2)] border border-[var(--rule)] flex items-center justify-center shrink-0">
+                    <Icon className={`w-4 h-4 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-3)]'}`} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold leading-tight text-[var(--ink)]">
+                      {item.label}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-3)] truncate">{item.hint}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {item.live && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase badge-lime flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat" />
+                      Live
+                    </span>
+                  )}
+                  {isActive && !item.live && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                  )}
+                </div>
+              </button>
+            );
+          })}
+
+          {/* Theme Toggle Inside Dropdown */}
+          <button
+            type="button"
+            onClick={() => {
+              toggleTheme();
+              setMobileMenuOpen(false);
             }}
-          />
-        )}
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = currentView === item.id;
-          return (
-            <button
-              key={item.id}
-              ref={(el) => {
-                mobileTabRefs.current[item.id] = el;
-              }}
-              type="button"
-              onClick={() => handleNavigate(item.id)}
-              className={`relative z-10 min-w-0 py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-1 transition-colors duration-200 active:scale-95 ${
-                isActive ? 'text-[var(--ink)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'
-              }`}
-            >
-              <div className="relative">
-                <Icon className={`w-4 h-4 transition-colors duration-200 ${isActive ? 'text-[var(--accent)]' : ''}`} />
-                {item.live && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat absolute -top-0.5 -right-1.5" />
+            className="w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left hover:bg-[var(--lg-hover-lens)] border border-transparent text-[var(--ink-2)] transition"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[var(--card-2)] border border-[var(--rule)] flex items-center justify-center shrink-0">
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-[var(--accent)]" />
+                ) : (
+                  <Moon className="w-4 h-4 text-[var(--accent)]" />
                 )}
               </div>
-              <span className="text-[10.5px] font-medium leading-none whitespace-nowrap truncate max-w-full">
-                {item.mobileLabel}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-    </>
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-semibold leading-tight text-[var(--ink)]">
+                  {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                </div>
+                <div className="text-[11px] text-[var(--ink-3)] truncate">
+                  Switch display appearance
+                </div>
+              </div>
+            </div>
+          </button>
+
+          <div className="pt-1.5 mt-1 border-t border-[var(--rule)] px-2 py-1 flex items-center justify-between text-[11px] font-mono text-[var(--ink-3)]">
+            <span className="flex items-center gap-1.5 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--live)] live-beat shrink-0" />
+              <span>ws:{shortId || 'local'}</span>
+            </span>
+            <span>{hasActiveAudit ? 'Audit running' : 'Workspace isolated'}</span>
+          </div>
+        </div>
+      )}
+    </header>
   );
 };
 
