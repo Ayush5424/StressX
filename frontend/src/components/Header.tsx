@@ -231,20 +231,20 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
         {/* Pointer-tracking caustic glass light sheen */}
         <div className="lg-sheen" aria-hidden="true" />
 
-        {/* Left: StressX Icon (+ wordmark & gliding nav on desktop) */}
+        {/* Left: StressX symbol + wordmark (+ gliding nav on desktop) */}
         <div className="flex items-center gap-3 md:gap-4 lg:gap-5 min-w-0 relative z-10">
           <button
             type="button"
             onClick={() => handleNavigate('dashboard')}
-            className="flex items-center gap-2.5 p-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
-            aria-label="StressX Home"
+            className="flex items-center gap-2 px-1 py-1 rounded-full cursor-pointer select-none shrink-0 transition-transform duration-150 active:scale-[0.97]"
+            aria-label="stressX Home"
           >
-            <RadarLogo size={26} />
+            <RadarLogo size={25} />
             <span
-              className="hidden md:inline text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
+              className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.03em] text-[var(--ink)]"
               style={{ fontFamily: 'var(--display)' }}
             >
-              stressx
+              stressX
             </span>
           </button>
 
@@ -343,15 +343,15 @@ export const Header: React.FC<HeaderProps> = ({ currentView, onViewChange, hasAc
             <span>New audit</span>
           </button>
 
-          {/* Mobile: Clean "New" Icon Button + Three-Line Dropdown Icon */}
+          {/* Mobile: Clean "+ New" Button + Three-Line Dropdown Icon (nothing else inside navbar) */}
           <button
             type="button"
             onClick={() => handleNavigate('new-audit')}
             aria-label="New audit"
-            title="New audit"
-            className="md:hidden pill-cta w-9 h-9 flex items-center justify-center shrink-0"
+            className="md:hidden pill-cta px-3.5 py-1.5 text-[12.5px] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4 stroke-[2.6]" />
+            <Plus className="w-3.5 h-3.5 stroke-[2.7] shrink-0" />
+            <span>New</span>
           </button>
 
           <button
